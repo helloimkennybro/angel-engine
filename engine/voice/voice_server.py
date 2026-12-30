@@ -225,6 +225,15 @@ def main():
         faulthandler.dump_traceback_later(float(os.environ['ANGEL_VOICE_STACKS']), repeat=True, file=sys.stderr)
     warnings.filterwarnings('ignore', message='.*stft.*')
     warnings.filterwarnings('ignore', message='.*istft.*')
+    if os.name == 'nt':
+        # Load the compiled maths libraries before the stdin reader thread below starts. Their start-up (OpenBLAS's Fortran
+        # runtime) queries the standard handles, and on Windows that waits forever behind the reader's pending read on the
+        # stdin pipe: her voice hung in "import scipy.linalg" for 40 min (2026-12-30) once the PyTorch voice was imported
+        # after the reader started instead of before it.
+        import scipy.linalg  # noqa: F401
+        import scipy.signal  # noqa: F401
+        if os.environ.get('ANGEL_VOICE_ENGINE', 'auto').lower() != 'speechcpp':
+            import tts_engine  # noqa: F401  (torch and its libraries, as before speech.cpp came)
     from emotion import EmotionVoice
     from runtime import audio_io
 
