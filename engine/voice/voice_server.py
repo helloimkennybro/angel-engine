@@ -343,13 +343,8 @@ def main():
     timeline.mark('voice ready sent (warm %.2f s)' % (ready_at - t))
     if hasattr(engine, 'prepare'):                   # speech.cpp: her other clips encoded once, in the background, at the
         def prepare():                               # lowest priority, one at a time, never while she speaks or is busy
-            clips = [voice._path(b) for b in voice.base]
-            # the emotions she uses most first (counted in her read-back log, 2026-12: neutral 31, warm 24, embarrassed 22, concerned 14,
-            # concentrating 12, stern 10, curious 10, confident 5, playful 4), so a reply just after a fresh install rarely waits for one
-            common = ('warm', 'embarrassed', 'concerned', 'concentrating', 'stern', 'curious', 'confident', 'playful', 'happy')
-            for name in sorted(voice.presets, key=lambda n: (common.index(n) if n in common else len(common), n)):
-                clips += [voice._path(voice._name(r)) for r in voice.presets[name].get('refs', [])]
-            clips = list(dict.fromkeys(c for c in clips if os.path.exists(c)))
+            from speechcpp_engine import clip_order
+            clips = clip_order(voice)
             n = engine.prepare(clips, idle=lambda: time.perf_counter() >= quiet_until[0] and requests.empty())
             if n:
                 timeline.mark('voice: %d clips prepared in the background' % n)

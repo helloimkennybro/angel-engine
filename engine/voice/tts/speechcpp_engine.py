@@ -174,6 +174,31 @@ class Voices:
         return [c for c in clips if not os.path.exists(os.path.join(self.folder, 'clips', self._key(c) + '.voice.gguf'))]
 
 
+# the emotions she uses most (counted in her read-back log, 2026-12: neutral 31, warm 24, embarrassed 22, concerned 14, concentrating 12,
+# stern 10, curious 10, confident 5, playful 4): their clips are prepared first
+COMMON = ('neutral', 'warm', 'embarrassed', 'concerned', 'concentrating', 'stern', 'curious', 'confident', 'playful', 'happy')
+
+
+def clip_order(voice, common_only=False):
+    """Every clip the emotion layer (emotion.EmotionVoice) can use, in the order to prepare them: the clips of each emotion's own
+    reference set (at a medium and a high intensity), the most used emotions first, then the rest of her clips. So the sets of
+    her common replies are complete after a few clips, not after all of them. common_only: just the sets of COMMON."""
+    out = []
+    names = sorted(voice.presets, key=lambda n: (COMMON.index(n) if n in COMMON else len(COMMON), n))
+    for name in (n for n in names if n in COMMON or not common_only):
+        for intensity in (0.5, 1.0):
+            try:
+                out += voice.resolve(name, intensity)['refs']
+            except Exception:
+                pass
+    if common_only:                                  # (a prefix of the full order: the sets of her common replies)
+        return list(dict.fromkeys(c for c in out if os.path.exists(c)))
+    out += [voice._path(b) for b in voice.base]
+    for name in names:
+        out += [voice._path(voice._name(r)) for r in voice.presets[name].get('refs', [])]
+    return list(dict.fromkeys(c for c in out if os.path.exists(c)))
+
+
 class Worker:
     """`speech worker`: one JSON object per line on stdin and stdout (speech.cpp docs/worker.md, protocol 4)."""
 

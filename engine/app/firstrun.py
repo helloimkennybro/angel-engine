@@ -7,7 +7,10 @@ any Hugging Face model (the Change box, checked with hf_pick). The choice is rem
 asked for again; Settings can install it later. It is the window version of `asset_downloader.py`: the same `assets.fetch` (hash-checked, resumable, never
 overwrites a valid file), so a double-clicked app works without a terminal. Nothing is fetched before the user presses the
 button. Stdlib + arcade only (already required)."""
+import json
 import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -57,7 +60,9 @@ def _wrap(text, chars):
 
 
 class FirstRun(arcade.Window):
-    """state: ask -> downloading -> done | error. `closed_ok` is True only when every file is in place."""
+    """state: ask -> downloading [-> preparing] -> done | error. `closed_ok` is True only when every file is in place.
+    preparing: her voice's clips are encoded once (engine/voice/prepare_voice.py), started as soon as her voice and her files are here
+    (so it mostly runs while the brain still downloads); Skip starts her anyway and the voice server finishes it in the background."""
 
     def __init__(self, needs, auto=False, visible=True):
         super().__init__(W, H, 'Angel Engine: first run', resizable=False, vsync=True, visible=visible)
@@ -76,6 +81,8 @@ class FirstRun(arcade.Window):
         self.cancel = threading.Event()
         self.thread = None
         self.finished_at = None
+        self.prep = None                                     # the voice preparation process, or None
+        self.prep_prog = {'done': 0, 'total': 0}
         self.hover = None
         self.font = fonts.stack('Helvetica Neue', 'Arial')
         self.background_color = BACK
@@ -113,7 +120,7 @@ class FirstRun(arcade.Window):
         return any(c.startswith('model:') == (kind == 'models') for c, _n, _s in self.needs)
 
     def start(self):
-        if self.state in ('downloading', 'done') or self.edit_busy:
+        if self.state in ('downloading', 'preparing', 'done') or self.edit_busy:
             return
         self.editing = None
         for part, on in self.pick.items():                  # remembered: a part left out is not asked for at the next start
@@ -161,12 +168,71 @@ class FirstRun(arcade.Window):
                     self.finished.add(cid)
                 base_bytes += st['bytes']
                 base_files += st['missing']
+                self._start_prep()
         except Exception as ex:                              # never leave the window waiting on a dead thread
             self.report.append(('', '', '%s: %s' % (type(ex).__name__, ex)))
         complete = not self.report and all(assets.missing(c) == 0 for c, _n, _s in todo if not c.startswith('model:'))
+        if complete:
+            self._start_prep()
+            self._wait_prep()
         self._recount()
         self.state = 'done' if complete else 'error'
         self.finished_at = time.time()
+
+    def _start_prep(self):
+        """Start preparing her voice once speech.cpp, its model and her own files are all here (and only once)."""
+        if self.prep is not None or self.cancel.is_set():
+            return
+        try:
+            if models.voice_engine() != 'speechcpp' or not models.wanted('voice'):
+                return
+            gguf, exe = models.voice_files()
+            if not (os.path.isfile(gguf) and os.path.isfile(exe)):
+                return
+            if any(assets.missing(c) for c, _n, _s in self.needs if not c.startswith('model:')):
+                return
+            cid = next((c for c, _n, _s in self.needs if not c.startswith('model:')), None)
+            env = dict(os.environ, ANGEL_VOICE_GGUF=gguf, ANGEL_SPEECH_EXE=exe, ANGEL_VOICE_ENGINE='speechcpp')
+            if cid:
+                env['CHARACTER'] = cid
+            kw = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {}
+            self.prep = subprocess.Popen([sys.executable, os.path.join(paths.VOICE, 'prepare_voice.py')], env=env, stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8', **kw)
+        except Exception as ex:                              # (the voice server prepares them later instead)
+            print('(could not start preparing her voice: %s: %s)' % (type(ex).__name__, ex))
+            return
+
+        def read(proc=self.prep):
+            for line in proc.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if 'total' in msg:
+                    self.prep_prog = msg
+        threading.Thread(target=read, name='voice-prep-read', daemon=True).start()
+
+    def _wait_prep(self):
+        """After the downloads: show 'Preparing her voice' until it is done, or Skip / Pause / closing stops it."""
+        if self.prep is None:
+            return
+        def ready():                                 # her common emotions are prepared: the voice server does the rest while she is quiet
+            q = self.prep_prog
+            return q.get('core') is not None and q.get('core_done', 0) >= q['core']
+        if self.prep.poll() is None and not ready():
+            self.state = 'preparing'
+        while self.prep.poll() is None and not self.cancel.is_set() and not ready():
+            time.sleep(0.2)
+        self._stop_prep()
+
+    def _stop_prep(self):
+        p = self.prep
+        if p is not None and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(5)
+            except Exception:
+                p.kill()
 
     def _recount(self):
         """After a stop or an error: what is left of each part (a part file that arrived halfway counts)."""
@@ -261,6 +327,17 @@ class FirstRun(arcade.Window):
             self._rows(left, y - 145, width, active=p['item'])
             self._text('hint', 'You can do something else meanwhile. If you close this window, it goes on from here next time.', left, 172, 13, MUTED)
             self._button('cancel', 'Pause', W / 2, 112, 160, 50, primary=False)
+        elif self.state == 'preparing':
+            q = self.prep_prog
+            frac = min(1, q.get('core_done', 0) / q['core']) if q.get('core') else 0
+            self._text('pv', 'Preparing her voice (once)', left, y, 19, INK, bold=True)
+            arcade.draw_rect_filled(arcade.LRBT(left, W - left, y - 62, y - 40), (232, 235, 243))
+            if frac > 0:
+                arcade.draw_rect_filled(arcade.LRBT(left, left + width * frac, y - 62, y - 40), ACCENT)
+            self._text('pvn', '%d of %d voice clips' % (q.get('core_done', 0), q.get('core', 0)), left, y - 95, 14, MUTED)
+            self._text('pvh', 'Her clips for the emotions she uses most are turned into voice files once, so her first replies do not wait. '
+                       'The others are prepared later while she is quiet. Skip starts her now.', left, y - 150, 13, MUTED, width=width - 20)
+            self._button('skip', 'Skip', W / 2, 112, 160, 50, primary=False)
         elif self.state == 'done':
             self._text('ok', 'All set', left, y, 24, INK, bold=True)
             self._text('ok2', 'Starting Angel Engine...', left, y - 40, 15, MUTED)
@@ -400,6 +477,8 @@ class FirstRun(arcade.Window):
             arcade.exit()
         elif name == 'cancel':
             self.cancel.set()
+        elif name == 'skip':
+            self._stop_prep()
         elif self.state != 'ask' or self.edit_busy:
             return
         elif name.startswith('tick_'):
@@ -441,11 +520,12 @@ class FirstRun(arcade.Window):
             self.start()
         elif key == K.ESCAPE:
             self.cancel.set()
-            if self.state != 'downloading':
+            if self.state not in ('downloading', 'preparing'):
                 arcade.exit()
 
     def on_close(self):
         self.cancel.set()
+        self._stop_prep()
         arcade.exit()
 
 
