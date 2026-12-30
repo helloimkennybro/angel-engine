@@ -8,6 +8,8 @@ Messages are her real ones (persona prompt + few-shot + a user line). Reports, a
   prime_s         reading her fixed prompt in at load (what the app now does before the first message)
   ttft_s          first word of the first message after priming (what a user waits for)
   next_ttft_s     first word of a follow-up message (the earlier turns are cached too)
+  restore_s       the next launch: loading her saved prompt from disk instead of reading it in (llama.cpp; 'restored' or 'read')
+  restored_ttft_s first word of the first message after that
   tok_s           writing speed (words of her reply per second, after the first)
 Used by .github/workflows/bench-brain.yml on a hosted Windows machine (4 cores, no graphics card)."""
 import argparse
@@ -66,12 +68,20 @@ b.unload()                                            # a fresh start, then the 
 time.sleep(3)
 b.load()
 t0 = time.perf_counter()
-b.prime(base + [{'role': 'user', 'content': 'x'}])
+out['prime_how'] = b.prime(base + [{'role': 'user', 'content': 'x'}])
 out['prime_s'] = round(time.perf_counter() - t0, 2)
 r1 = reply(b, q1)
 out['ttft_s'], out['tok_s'], out['reply'] = r1['ttft_s'], r1['tok_s'], r1['text']
 q2 = q1 + [{'role': 'assistant', 'content': r1['text']}, {'role': 'user', 'content': 'ありがとう！じゃあ、まず何から始めればいい？'}]
 r2 = reply(b, q2)
 out['next_ttft_s'], out['next_tok_s'] = r2['ttft_s'], r2['tok_s']
+b.unload()
+time.sleep(3)
+b.load()                                              # the next launch of the app
+t0 = time.perf_counter()
+out['restore_how'] = b.prime(base + [{'role': 'user', 'content': 'x'}])
+out['restore_s'] = round(time.perf_counter() - t0, 2)
+r3 = reply(b, q1)
+out['restored_ttft_s'], out['restored_reply'] = r3['ttft_s'], r3['text']
 b.unload()
 print('RESULT ' + json.dumps(out, ensure_ascii=False), flush=True)

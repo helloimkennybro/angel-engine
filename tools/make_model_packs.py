@@ -18,8 +18,11 @@ TOKENIZER = ['added_tokens.json', 'config.json', 'merges.txt', 'special_tokens_m
 QWEN_MLX = TOKENIZER + ['model.safetensors', 'model.safetensors.index.json']
 OV = TOKENIZER + ['chat_template.jinja', 'generation_config.json', 'openvino_config.json', 'openvino_model.xml', 'openvino_model.bin',
                   'openvino_tokenizer.xml', 'openvino_tokenizer.bin', 'openvino_detokenizer.xml', 'openvino_detokenizer.bin']
-GPU = ['cuda', 'gpu']                     # a PC with a graphics card: llama.cpp (CUDA build on NVIDIA in the GPU version, else Vulkan)
-CPU = ['cpu']                             # a PC without one: OpenVINO GenAI on the processor (int4, its own fast CPU kernels)
+GPU = ['cuda', 'gpu', 'cpu']              # every PC: llama.cpp (CUDA build on NVIDIA in the GPU version, else Vulkan, else the processor).
+# OpenVINO GenAI was the CPU-only choice until it was measured (2026-12-30, bench-brain on a 4-thread AMD EPYC, Qwen3-8B int4 vs Q4_K_M):
+# first word 5.3 s vs 2.9 s, writing 2.3 vs 4.1 words/s, reading her prompt in 154 s vs 102 s. It stays a backend: pick an OpenVINO
+# model in setup's Change box to use it.
+CPU = ['cpu']
 # Same torch as requirements.txt, CUDA builds. CUDA 13.0 (smaller) needs NVIDIA driver 580 or newer; older drivers get the CUDA 12.6 one.
 TORCH_CUDA = [('gpu-voice', 'https://download.pytorch.org/whl/cu130/torch-2.12.1%2Bcu130-cp312-cp312-win_amd64.whl',
                '52c5da6a0898d5d3473c02bd304b7a3bc0b72e351c6f3bfa0783e45ef9f4cd61', 1926431198, [580, 0]),
@@ -44,11 +47,6 @@ PACKS = [
      '7c41481f57cb95916b40956ab2f0b139b296d974', ['Qwen3-8B-Q4_K_M.gguf'], [WIN, LINUX], 'Apache-2.0', (12, 0), {'accel': GPU}),
     ('brain-pc-small', 'brain', 'Her brain (Qwen3 4B, for less memory)', 'llm', 'repos/Qwen--Qwen3-4B-GGUF', 'Qwen/Qwen3-4B-GGUF',
      'bc640142c66e1fdd12af0bd68f40445458f3869b', ['Qwen3-4B-Q4_K_M.gguf'], [WIN, LINUX], 'Apache-2.0', (0, 12), {'accel': GPU}),
-    ('brain-pc-cpu', 'brain', 'Her brain (Qwen3 8B, OpenVINO)', 'llm', 'repos/OpenVINO--Qwen3-8B-int4-ov', 'OpenVINO/Qwen3-8B-int4-ov',
-     '5c47abf4b8e12ebe8e99745bb0c1ec17e0c0abcc', OV, [WIN, LINUX], 'Apache-2.0', (12, 0), {'accel': CPU, 'backend': 'openvino'}),
-    ('brain-pc-cpu-small', 'brain', 'Her brain (Qwen3 4B, OpenVINO, for less memory)', 'llm', 'repos/OpenVINO--Qwen3-4B-int4-ov',
-     'OpenVINO/Qwen3-4B-int4-ov', 'b467368d16b75df14055562fe927ae8e1f15f7ef', OV, [WIN, LINUX], 'Apache-2.0', (0, 12),
-     {'accel': CPU, 'backend': 'openvino'}),
     ('subtitles', 'subtitles', 'English subtitles', 'engine', 'translate/opus-mt-ja-en', 'Helsinki-NLP/opus-mt-ja-en',
      'f274100e09b7bea805e51cb807452c2e51366f6a',
      ['pytorch_model.bin', 'config.json', 'generation_config.json', 'source.spm', 'target.spm', 'tokenizer_config.json', 'vocab.json'], ALL, 'Apache-2.0', None),

@@ -1,7 +1,8 @@
 name: bench-brain
-# Her brain's speed on a hosted Windows machine (4 cores, no graphics card), through the app's own backends: OpenVINO GenAI vs llama.cpp
-# (its CPU build and the Vulkan build the app ships) vs ik_llama.cpp (a fork with faster CPU kernels, compiled here). One engine at a time,
-# a few single replies each (tools/bench_brain.py), plus llama-bench prompt/write speeds for the llama.cpp builds. Publishes nothing.
+# Her brain's speed on a hosted Windows machine (2 cores / 4 threads, no graphics card), through the app's own backend (tools/bench_brain.py):
+# one engine at a time, a few single replies each. Publishes nothing.
+# Round 1 (2026-12-30, run 52741517999): llama.cpp beat OpenVINO GenAI (first word 2.9 vs 5.3 s, 4.1 vs 2.3 words/s) and ik_llama.cpp
+# (llama-bench: prompt +9%, writing -20%), so the app uses llama.cpp on every PC. Round 2: her saved prompt across launches, 2 vs 4 threads.
 on:
   push:
     branches: ['bench/**']
@@ -26,44 +27,31 @@ jobs:
         run: |
           Get-CimInstance Win32_Processor | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
           Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory
-      - name: Packages (the app's, plus OpenVINO GenAI as in the Windows build)
+      - name: Packages (the app's)
         run: |
-          python -m pip install --disable-pip-version-check -q -r requirements.txt sentencepiece==0.2.2 openvino==2026.5.1 openvino-tokenizers==2026.5.1.0 openvino-genai==2026.5.1.0
-          python -c "import openvino_genai, openvino; print('openvino', openvino.__version__)"
+          python -m pip install --disable-pip-version-check -q -r requirements.txt sentencepiece==0.2.2
       - name: Models (pinned, the same as engine/model_packs.json)
         shell: pwsh
         run: |
-          python -c "from huggingface_hub import snapshot_download as s, hf_hub_download as h; s('OpenVINO/Qwen3-8B-int4-ov', revision='5c47abf4b8e12ebe8e99745bb0c1ec17e0c0abcc', local_dir=r'D:\m\ov8'); h('Qwen/Qwen3-8B-GGUF', 'Qwen3-8B-Q4_K_M.gguf', revision='7c41481f57cb95916b40956ab2f0b139b296d974', local_dir=r'D:\m\gguf')"
+          python -c "from huggingface_hub import hf_hub_download as h; h('Qwen/Qwen3-8B-GGUF', 'Qwen3-8B-Q4_K_M.gguf', revision='7c41481f57cb95916b40956ab2f0b139b296d974', local_dir=r'D:\m\gguf')"
           Get-ChildItem D:\m -Recurse -File | Measure-Object Length -Sum | Format-List Count, Sum
-      - name: llama.cpp b13810 (CPU and Vulkan builds)
+      - name: llama.cpp b13810 (CPU build)
         shell: pwsh
         run: |
-          foreach ($v in 'cpu', 'vulkan') {
+          foreach ($v in 'cpu') {
             Invoke-WebRequest "https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-$v-x64.zip" -OutFile "$v.zip"
             Expand-Archive "$v.zip" -DestinationPath "D:\llama-$v" -Force
             $exe = Get-ChildItem "D:\llama-$v" -Recurse -Filter llama-server.exe | Select-Object -First 1
             "$v -> $($exe.DirectoryName)" | Out-Host
             "LLAMA_$($v.ToUpper())=$($exe.DirectoryName)" | Out-File $env:GITHUB_ENV -Append
           }
-      - name: ik_llama.cpp (compiled here; no Windows builds are published)
-        continue-on-error: true
+      - name: llama.cpp CPU build, 2 threads (the app's default, half the threads)
         shell: pwsh
+        run: python tools/bench_brain.py --engine llamacpp --model D:\m\gguf\Qwen3-8B-Q4_K_M.gguf --server-dir "$env:LLAMA_CPU" --label "llama.cpp CPU, 2 threads"
+      - name: llama.cpp CPU build, 4 threads (all of them)
+        shell: pwsh
+        env:
+          ANGEL_LLAMA_THREADS: '4'
         run: |
-          git clone --depth 1 https://github.com/ikawrakow/ik_llama.cpp D:\ik
-          cmake -S D:\ik -B D:\ik\build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF
-          cmake --build D:\ik\build --config Release -j 4 --target llama-bench llama-server
-          $exe = Get-ChildItem D:\ik\build -Recurse -Filter llama-bench.exe | Select-Object -First 1
-          "IK=$($exe.DirectoryName)" | Out-File $env:GITHUB_ENV -Append
-      - name: OpenVINO GenAI (the app's backend)
-        run: python tools/bench_brain.py --engine openvino --model D:\m\ov8 --label "OpenVINO GenAI, Qwen3-8B int4"
-      - name: llama.cpp CPU build (the app's backend)
-        shell: pwsh
-        run: python tools/bench_brain.py --engine llamacpp --model D:\m\gguf\Qwen3-8B-Q4_K_M.gguf --server-dir "$env:LLAMA_CPU" --label "llama.cpp CPU, Qwen3-8B Q4_K_M"
-      - name: llama.cpp Vulkan build, as shipped (the app's backend)
-        shell: pwsh
-        run: python tools/bench_brain.py --engine llamacpp --model D:\m\gguf\Qwen3-8B-Q4_K_M.gguf --server-dir "$env:LLAMA_VULKAN" --label "llama.cpp Vulkan (shipped), Qwen3-8B Q4_K_M"
-      - name: llama-bench, prompt 1024 / write 64 (mainline CPU vs ik_llama.cpp)
-        shell: pwsh
-        run: |
-          & "$env:LLAMA_CPU\llama-bench.exe" -m D:\m\gguf\Qwen3-8B-Q4_K_M.gguf -p 1024 -n 64 -t 4 -r 1
-          if ($env:IK) { & "$env:IK\llama-bench.exe" -m D:\m\gguf\Qwen3-8B-Q4_K_M.gguf -p 1024 -n 64 -t 4 -r 1 } else { "ik_llama.cpp did not build" }
+          Remove-Item -Recurse -Force models\llm\prefix_cache -ErrorAction SilentlyContinue   # (round 2 reads her prompt in again)
+          python tools/bench_brain.py --engine llamacpp --model D:\m\gguf\Qwen3-8B-Q4_K_M.gguf --server-dir "$env:LLAMA_CPU" --label "llama.cpp CPU, 4 threads"

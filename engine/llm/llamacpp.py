@@ -1,6 +1,8 @@
 """GGUF backend using llama-cpp-python or a bundled llama-server executable."""
 
 import atexit
+import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -11,6 +13,22 @@ from .base import Backend, BackendError
 
 
 LOAD_TIMEOUT_S = 300                      # a 5 GB model from a slow disk takes minutes the first time
+
+
+def _slot_dir():
+    """Where llama-server keeps her read-in prompt between launches (models/llm/prefix_cache/llamacpp)."""
+    from . import LLM_DIR
+    d = os.path.join(LLM_DIR, 'prefix_cache', 'llamacpp')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _threads():
+    """Half the processor's threads (her voice and the window need the rest, and it runs cooler); ANGEL_LLAMA_THREADS overrides it."""
+    try:
+        return max(1, int(os.environ['ANGEL_LLAMA_THREADS']))
+    except (KeyError, ValueError):
+        return max(2, (os.cpu_count() or 4) // 2)
 
 
 class LlamaCppBackend(Backend):
@@ -81,8 +99,8 @@ class LlamaCppBackend(Backend):
             port = sock.getsockname()[1]
         # (no --n-gpu-layers: the server puts on the graphics card what fits there and runs the rest on the processor)
         args = [binary, '--model', self.model_path, '--host', '127.0.0.1', '--port', str(port), '--ctx-size', str(self.context),
-                '--parallel', '1', '--threads', str(max(2, (os.cpu_count() or 4) // 2)), '--jinja', '--reasoning-budget', '0', '--no-webui',
-                '--cache-reuse', '256']                     # (her prompt and the earlier turns are not read in again: only what is new)
+                '--parallel', '1', '--threads', str(_threads()), '--jinja', '--reasoning-budget', '0', '--no-webui',
+                '--cache-reuse', '256', '--slot-save-path', _slot_dir()]   # (her prompt and the earlier turns are not read in again)
         if os.name == 'nt':
             kwargs = {'creationflags': getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0) | getattr(subprocess, 'CREATE_NO_WINDOW', 0)}
         else:
@@ -126,13 +144,50 @@ class LlamaCppBackend(Backend):
         raise BackendError('llama.cpp is not loaded.')
 
     def prime(self, messages):
-        """Read her fixed prompt in at load (one token is generated and dropped): llama-server keeps it in its slot, so the first reply
-        only reads what is new (cache_prompt), like the Mac's primed KV cache."""
+        """Her fixed prompt in the server's slot before the first message, so the first reply only reads what is new (cache_prompt), like
+        the Mac's primed KV cache. Read in once (on a 4-thread processor that is ~100 s) and saved to disk: the next launches load the file
+        instead (the same model file, build and prompt only, by its name). Returns 'restored', 'read' or False."""
         if not self.loaded:
             return False
+        name = self._slot_file(messages)
+        if name and os.path.isfile(os.path.join(_slot_dir(), name)):
+            if self._slot('restore', name):
+                return 'restored'
         for _piece in self.stream_chat(messages, {'max_tokens': 1, 'temperature': 0.0}):
             pass
-        return True
+        if name and self._slot('save', name):
+            for old in os.listdir(_slot_dir()):              # (one saved prompt per model is enough: an older persona's file goes)
+                if old != name and old.startswith(name.split('-')[0] + '-'):
+                    try:
+                        os.remove(os.path.join(_slot_dir(), old))
+                    except OSError:
+                        pass
+        return 'read'
+
+    def _slot_file(self, messages):
+        """'<model>-<prompt>.bin': which model file (path, size, date), which server build, which context size and which prompt."""
+        if self.base_url is None:
+            return None
+        try:
+            st = os.stat(self.model_path)
+        except OSError:
+            return None
+        model = hashlib.sha256(('%s|%d|%d|%s|%d' % (os.path.abspath(self.model_path), st.st_size, int(st.st_mtime), self.runtime,
+                                                   self.context)).encode('utf-8')).hexdigest()[:16]
+        prompt = hashlib.sha256(json.dumps(messages, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:16]
+        return '%s-%s.bin' % (model, prompt)
+
+    def _slot(self, action, name):
+        """Save or restore slot 0 to or from the file `name` (llama-server's /slots API). True when it worked."""
+        root = self.base_url[:-3] if self.base_url.endswith('/v1') else self.base_url
+        req = urllib.request.Request('%s/slots/0?action=%s' % (root, action), data=json.dumps({'filename': name}).encode('utf-8'),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                out = json.loads(r.read().decode('utf-8') or '{}')
+            return bool(out.get('n_saved') or out.get('n_restored'))
+        except (OSError, ValueError):
+            return False
 
     def unload(self):
         if self.proc and self.proc.poll() is None:
