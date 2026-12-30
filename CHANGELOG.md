@@ -4,7 +4,7 @@
 - One setup window on the first start downloads everything: her files, her voice, her brain and the subtitle models. Before this a fresh
   install had no voice and no brain. Checked files, pause and resume, a disk space check.
 - Windows has a brain now: Qwen3 through llama.cpp, on the graphics card when it fits there. Computers with little memory get a smaller model.
-- Fixed: the app quit right after the first download; saving an API key failed on Windows; the file picker and the kanji reading dictionary
+- Fixed: the app stopped at start on Windows (it could not play her .ogg music); the app quit right after the first download; saving an API key failed on Windows; the file picker and the kanji reading dictionary
   were missing from the packaged apps; the API brains needed a library that was not included.
 - Only two downloads: the macOS disk image and the Windows installer. The portable zips are gone.
 

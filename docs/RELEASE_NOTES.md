@@ -41,7 +41,9 @@ lines). On first launch the setup window asks before it fetches a character's fi
 **Platform**
 * The Windows version is built and tested on GitHub's Windows machines only, which have no graphics card. It has **not been tried on a real
   Windows PC** yet.
-* On Windows the voice runs on the processor, so she takes much longer to start speaking than on a Mac.
+* On Windows the voice runs on the processor, so she takes much longer to answer aloud than on a Mac. On the 4-core test machine without a
+  graphics card one short reply took about two minutes from message to the end of her voice.
+* On computers with few processor cores or no NVIDIA graphics card, Eco mode turns itself on (plainer panels, less work): Settings > Advanced.
 * The macOS app is ad-hoc signed only. Intel Macs are not built.
 
 **Speed and memory**
