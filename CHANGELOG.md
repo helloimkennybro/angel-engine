@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Licence: Angel Engine's code is now under the MIT licence. The name, logo and icons stay all rights reserved.
+- Licence: Angel Engine's code, logo and icons are now under the MIT licence.
 - The `ffmpeg` program inside the apps now comes with its GPL licence texts, build details and source links (`docs/third_party/ffmpeg/`).
 
 ## 1.0.0

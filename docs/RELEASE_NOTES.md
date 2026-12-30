@@ -83,8 +83,7 @@ Open an issue with: your OS and chip, the steps, and what you saw (a screenshot 
 
 ## Licence
 
-Angel Engine's own code is under the MIT licence (`LICENSE`). The name "Angel Engine" and its logo and icons are not covered and stay all
-rights reserved. Yuuka belongs to Nexon Games / Yostar and Camellia to shibutani; neither is covered by this licence.
+Angel Engine's own code, and its own logo and icons, are under the MIT licence (`LICENSE`). Yuuka belongs to Nexon Games / Yostar and Camellia to shibutani; neither is covered by this licence.
 The apps include an `ffmpeg` program, which the voice uses to read her clips. It is GPL software (version 2 or later on macOS, version 3 on
 Windows): the licence texts, each build's configuration and the source links are in `docs/third_party/ffmpeg/`, and the FFmpeg 7.1 source is
 attached to this release (`ffmpeg-7.1.tar.xz`). Other third-party components keep their own licences
