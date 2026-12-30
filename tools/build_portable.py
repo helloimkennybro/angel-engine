@@ -16,6 +16,7 @@ Windows: %LOCALAPPDATA%\\Angel Engine), never inside the program, so it can be r
 """
 import argparse
 import hashlib
+import mmap
 import os
 import plistlib
 import re
@@ -218,6 +219,7 @@ def macos_14_only(pyhome):
     pins = [MAC_EXTRA[0], MAC_EXTRA[0].replace('mlx==', 'mlx-metal==')]
     run([python_exe(pyhome, 'macos-arm64'), '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir', '--no-deps', '--upgrade', '--target', site,
          '--platform', 'macosx_14_0_arm64', '--python-version', '3.12', '--only-binary=:all:'] + pins)
+    shutil.rmtree(os.path.join(site, 'bin'), ignore_errors=True)      # (--target puts their command-line scripts here)
     for d in sorted(os.listdir(site)):
         wheel = os.path.join(site, d, 'WHEEL')
         if os.path.isfile(wheel):
@@ -240,6 +242,28 @@ def prune(root, keep=()):
                 dirs.remove(d)
                 removed += 1
     return removed
+
+
+def leave_no_trace(pyhome, contents):
+    """This app is built on somebody's own Mac: drop the packages' command-line scripts (they name the folder they were installed in, and the
+    app never runs them) and the compiled caches (never read: the launcher keeps its own), then make sure that folder's name is nowhere."""
+    bin_dir = os.path.join(pyhome, 'bin')
+    for n in os.listdir(bin_dir):
+        if not n.startswith('python'):
+            os.remove(os.path.join(bin_dir, n))
+    for r, dirs, _files in os.walk(contents):
+        if '__pycache__' in dirs:
+            shutil.rmtree(os.path.join(r, '__pycache__'))
+            dirs.remove('__pycache__')
+    marks = [m.encode() for m in {ROOT, os.path.expanduser('~')}]
+    for r, _dirs, files in os.walk(contents):
+        for n in files:
+            p = os.path.join(r, n)
+            if os.path.islink(p) or not os.path.getsize(p):
+                continue
+            with open(p, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                if any(data.find(m) >= 0 for m in marks):
+                    raise RuntimeError('%s contains the path of the folder it was built in' % os.path.relpath(p, contents))
 
 
 def build_icon_icns(resources):
@@ -269,6 +293,7 @@ def build_macos(out, version):
         macos_14_only(pyhome)
     add_readings(pyhome, 'macos-arm64', os.path.join(resources, 'app'))
     say('pruned folders: %d' % prune(pyhome))
+    leave_no_trace(pyhome, contents)
     build_icon_icns(resources)
     launcher = os.path.join(macos, 'AngelEngine')
     with open(launcher, 'w') as f:
