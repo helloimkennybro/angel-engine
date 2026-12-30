@@ -1,0 +1,115 @@
+"""End-to-end check of an INSTALLED Angel Engine: run it with the installed app's own Python. It starts the real app the way a user does
+(first the setup window when something is missing), sends her one message, and waits for the reply, its subtitle and her voice.
+
+    <install>/python/python(.exe) tools/installed_test.py --app <install>/app --shots <folder> [--minutes 10]
+
+ANGEL_HOME must point at a throw-away folder. ANGEL_FIRSTRUN_AUTO=1 lets the setup window download everything by itself.
+One message, one spoken reply. Exit status 0 when everything arrived."""
+import argparse
+import os
+import sys
+import time
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--app', required=True)
+ap.add_argument('--shots', required=True)
+ap.add_argument('--minutes', type=float, default=10)
+ap.add_argument('--loud', action='store_true', help='let the sound out of the speakers')
+args = ap.parse_args()
+assert os.environ.get('ANGEL_HOME'), 'set ANGEL_HOME to a throw-away folder first'
+shots, app = os.path.abspath(args.shots), os.path.abspath(args.app)
+os.makedirs(shots, exist_ok=True)
+os.chdir(app)
+sys.path[0] = app
+sys.argv = ['run.py']
+t0 = time.monotonic()
+
+
+def say(*a):
+    print('[%6.1f s]' % (time.monotonic() - t0), *a, flush=True)
+
+
+from engine.app import seed
+seed.seed_home()
+from asset_downloader import ensure_for_launch
+ensure_for_launch()
+say('setup finished; her files and the models are here')
+from engine.pkgmgr import models
+assert not models.needs(), 'something is still missing: %s' % [n[:2] for n in models.needs()]
+
+import arcade
+import pyglet
+from PIL import Image
+from engine.app.audio import Audio
+if not args.loud:
+    Audio.VOICE_VOLUME = Audio.MUSIC_VOLUME = 0.0
+from engine.app.main import Viewer
+
+win = Viewer(visible=True)
+say('window open:', win.ctx.info.RENDERER, '| GL', win.ctx.gl_version, '| voice process:', win.voice is not None)
+seen, first, end = {}, {}, time.monotonic() + args.minutes * 60
+
+
+def capture(name):
+    win.switch_to()
+    win.on_draw()
+    im = Image.frombytes('RGBA', win.get_framebuffer_size(), win.ctx.screen.read(components=4)).transpose(Image.Transpose.FLIP_TOP_BOTTOM).convert('RGB')
+    im.thumbnail((1400, 1400))
+    im.save(os.path.join(shots, name + '.png'))
+    return len(im.resize((64, 64)).getcolors(4096) or range(4097))      # how many different colours: a black window has one
+
+
+def mark(key, *text):
+    if key not in first:
+        first[key] = time.monotonic()
+        say(*text)
+
+
+def watch(_dt):
+    if win.voice is not None and win.voice.ready.is_set():
+        mark('voice', 'voice ready:', {k: win.voice.info.get(k) for k in ('device', 'load_s', 'warm_s')})
+    if win.voice is not None and win.voice.proc.poll() is not None:
+        say('FAIL the voice process ended with', win.voice.proc.returncode)
+        return win.close()
+    if win.llm.connected:
+        mark('brain', 'brain ready:', win.llm.config.get('backend'), win.llm.config.get('repo_id'))
+    if 'voice' in first and 'brain' in first and not win.ctrl.intro and 'sent' not in first:
+        seen['colours'] = capture('installed_1_ready')
+        win.ui.field.set('こんにちは、ユウカ！')
+        win.ui.send()
+        mark('sent', 'message sent')
+    if 'sent' in first:
+        for m in (win.ui.cur or {'messages': []})['messages']:
+            if m['who'] == 'yuuka' and m.get('text'):
+                seen['reply'] = m['text']
+                mark('reply', 'reply: %s' % m['text'])
+                if m.get('english'):
+                    seen['english'] = m['english']
+                    mark('english', 'subtitle: %s' % m['english'])
+        for rid, st in list(win.voice.stats.items()) if 'reply' in seen else ():          # (not her greeting)
+            if st.get('op') == 'error':
+                say('FAIL voice error:', st)
+                return win.close()
+            seen['spoken'] = st
+            mark('spoken', 'voice finished:', {k: v for k, v in st.items() if not isinstance(v, (list, dict))})
+        if 'spoken' in seen and 'english' in seen and 'shot2' not in first:
+            capture('installed_2_reply')
+            mark('shot2', 'done')
+            pyglet.clock.schedule_once(lambda _d: win.close(), 1.0)
+            return
+    if win.llm.error:
+        mark('llm_error', 'brain error:', win.llm.error)
+    if time.monotonic() > end:
+        capture('installed_timeout')
+        say('FAIL out of time; have', sorted(first), 'brain error:', win.llm.error)
+        return win.close()
+    pyglet.clock.schedule_once(watch, 0.25)
+
+
+pyglet.clock.schedule_once(watch, 0.25)
+arcade.run()
+want = {'reply', 'english', 'spoken'}
+ok = want <= set(seen) and seen.get('colours', 0) > 20
+say('PASS' if ok else 'FAIL', 'picture colours %s, missing %s' % (seen.get('colours'), sorted(want - set(seen))))
+sys.stdout.flush()
+os._exit(0 if ok else 1)                       # (the app's helper processes are its own business; this one only reports)

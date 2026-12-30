@@ -1,0 +1,134 @@
+name: windows-installer
+# Builds AngelEngine-windows-x64-Setup.exe and tests it on a second, clean Windows machine: install, first-run download of everything,
+# one message with her written reply, subtitle and voice, start from the shortcut's program, uninstall.
+# It publishes nothing: the installer is attached to the run and put on a release by hand. (The macOS .dmg is built on a Mac with
+# tools/build_portable.py --target macos-arm64 --dmg.)
+on:
+  workflow_dispatch:
+    inputs:
+      from_run:
+        description: 'Test the installer of this earlier run (its id) instead of building again'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    if: ${{ !inputs.from_run }}
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Publication scan (secrets, personal paths, restricted media, weights)
+        run: python tools/publish_scan.py
+      - uses: ilammy/msvc-dev-cmd@v1       # puts MSVC's cl on PATH: AngelEngine.exe is compiled from tools/build_portable.py's launcher
+      - name: Build the program folder
+        run: python tools/build_portable.py --target windows-x64 --out dist
+      - name: Installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/windows-x64/Angel Engine/AngelEngine.exe")) { throw "AngelEngine.exe was not compiled" }
+          python -m pip install pillow==11.3.0
+          python -c "from PIL import Image; Image.open('assets/brand/icon_256.png').convert('RGBA').save('angel.ico', sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)], bitmap_format='bmp')"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+          $version = python -c "import sys; sys.path.insert(0, '.'); from engine.version import VERSION; print(VERSION)"
+          & $iscc /Qp "/DVersion=$version" "/DSource=$PWD\dist\windows-x64\Angel Engine" "/DIcon=$PWD\angel.ico" "/O$PWD" tools\installer_windows.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item AngelEngine-windows-x64-Setup.exe | Format-List Name, Length
+          (Get-FileHash AngelEngine-windows-x64-Setup.exe -Algorithm SHA256).Hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AngelEngine-windows-x64-Setup
+          path: AngelEngine-windows-x64-Setup.exe
+          compression-level: 0
+          if-no-files-found: error
+
+  test:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.from_run) }}
+    runs-on: windows-latest                # a different machine from the one that built it
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: AngelEngine-windows-x64-Setup
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory, NumberOfLogicalProcessors
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, Free
+          $p = Start-Process .\AngelEngine-windows-x64-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "setup exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          foreach ($f in 'AngelEngine.exe','python\python.exe','app\run.py','app\runtime\llama.cpp\llama-server.exe','app\engine\voice\data\readings.db') {
+            if (-not (Test-Path "$app\$f")) { throw "$f was not installed" } }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Angel Engine\Angel Engine.lnk")) { throw "no Start menu shortcut" }
+          & "$app\python\python.exe" tools\smoke_imports.py numpy PIL pyglet arcade torch transformers requests sentencepiece tkinter
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$app\app\runtime\llama.cpp\llama-server.exe" --version
+      - name: A software graphics driver (hosted machines have no graphics card; only for this test)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw "not the pinned Mesa" }
+          7z x mesa.7z -omesa x64 -r | Out-Null
+          Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll "$env:LOCALAPPDATA\Programs\Angel Engine\python"
+      - name: First run, one message, her reply, subtitle and voice
+        shell: pwsh
+        env:
+          ANGEL_FIRSTRUN_AUTO: '1'
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
+          New-Item -ItemType Directory -Force $env:ANGEL_HOME | Out-Null
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" tools\installed_test.py --app "$app\app" --shots "$PWD\shots" --minutes 40
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Start it the way a user does
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          Get-Process python, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*Angel Engine*" } | Stop-Process -Force
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          Start-Process "$app\AngelEngine.exe"
+          Start-Sleep 75
+          $mine = Get-Process python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
+          $mine | Format-Table Id, MainWindowTitle, WorkingSet64
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $im = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($im).CopyFromScreen(0, 0, 0, 0, $im.Size)
+          New-Item -ItemType Directory -Force shots | Out-Null; $im.Save("$PWD\shots\installed_3_desktop.png")
+          if (-not ($mine | Where-Object { $_.MainWindowTitle })) { throw "no Angel Engine window after 75 s" }
+          Get-Process python, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
+      - name: Uninstall (the program goes, the user's files stay)
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          Start-Sleep 3
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "$app\python"); $i++) { Start-Sleep 2 }
+          if ((Test-Path "$app\python") -or (Test-Path "$app\app") -or (Test-Path "$app\AngelEngine.exe")) { throw "the uninstaller left the program behind" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Angel Engine\characters\yuuka\character.json")) { throw "the uninstaller removed the user's files" }
+          "uninstall ok"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-screenshots
+          path: shots
+          if-no-files-found: ignore

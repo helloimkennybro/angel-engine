@@ -1,0 +1,43 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  headless:
+    # Tests that need no window, no GPU and no model weights. Window-based suites (ui_smoke, pose_flow, ...) run on the developer's machine.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4                 # the CPM catalog repository: its tools and tests are part of the CPM checks below
+        with:
+          repository: helloimkennybro/cpm
+          path: cpm_repo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the viewer's light dependencies
+        run: python -m pip install numpy==2.4.6 pillow==11.3.0
+      - name: Package manager and asset downloader
+        run: |
+          python tools/_work/pkg_backend_test.py
+          python tools/_work/assets_test.py
+        env:
+          PYTHONUTF8: '1'
+      - name: Where the user's files live (ANGEL_HOME)
+        run: python tools/_work/home_paths_test.py
+        env:
+          PYTHONUTF8: '1'
+      - name: First launch of a packaged app (character seed)
+        run: python tools/_work/seed_test.py
+        env:
+          PYTHONUTF8: '1'
+      - name: CPM end to end (isolated install, local server, archive import)
+        run: python tools/_work/cpm_e2e_test.py
+        env:
+          PYTHONUTF8: '1'
+      - name: CPM repository tests
+        run: python -m unittest discover -s cpm_repo/tests -v
+      - name: Publication scan (secrets, personal paths, restricted media)
+        run: python tools/publish_scan.py

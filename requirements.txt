@@ -1,0 +1,23 @@
+# Hayase Yuuka viewer + voice. Python 3.12. Same list on macOS and Windows.
+#   pip install -r requirements.txt
+# Windows with an NVIDIA GPU: install torch's CUDA build first (the voice runs ~10x faster than on the CPU):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# (macOS uses Apple's GPU through torch's MPS backend; nothing extra to install.)
+
+# viewer
+arcade==3.3.3
+pyglet==2.1.19
+numpy==2.4.6
+pillow==11.3.0
+
+# voice (Irodori-TTS + read-back check); optional: the viewer runs without it (--no-voice)
+torch==2.12.1
+transformers==5.14.1
+tokenizers==0.22.2
+safetensors==0.8.0
+huggingface_hub==1.24.0
+scipy==1.18.0
+imageio-ffmpeg==0.6.0      # reads her reference clips (.ogg) on every OS
+PyYAML==6.0.3
+tqdm==4.69.0
+requests==2.34.2          # the API brains, and the local llama.cpp server on Windows

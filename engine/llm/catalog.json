@@ -1,0 +1,312 @@
+{
+  "models": [
+    {
+      "id": "qwen3-8b-mlx-4bit",
+      "name": "Qwen3 8B · MLX 4-bit (default)",
+      "repo_id": "mlx-community/Qwen3-8B-4bit",
+      "backend": "mlx",
+      "formats": [
+        "MLX safetensors · 4-bit g64"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 4607835174,
+      "estimated_ram_gb": 5.0,
+      "platforms": [
+        "macOS Apple Silicon"
+      ],
+      "ram_tier": "16 GB",
+      "license": "Apache-2.0",
+      "notes": "The default brain: coherent, in-character replies at about 26 tokens/s on an M-series Mac. Her fixed prompt is read into a cache at load."
+    },
+    {
+      "id": "qwen3-8b-gguf-q4",
+      "name": "Qwen3 8B · GGUF Q4_K_M (default on Windows)",
+      "repo_id": "Qwen/Qwen3-8B-GGUF",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF"
+      ],
+      "files": [
+        "Qwen3-8B-Q4_K_M.gguf"
+      ],
+      "size_bytes": 5027783488,
+      "estimated_ram_gb": 6.0,
+      "platforms": [
+        "Windows",
+        "Linux"
+      ],
+      "ram_tier": "16 GB",
+      "license": "Apache-2.0",
+      "notes": "The same brain as on the Mac, for PCs. Runs on the graphics card (Vulkan) when it fits there, else on the processor."
+    },
+    {
+      "id": "qwen3-4b-gguf-q4",
+      "name": "Qwen3 4B · GGUF Q4_K_M",
+      "repo_id": "Qwen/Qwen3-4B-GGUF",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF"
+      ],
+      "files": [
+        "Qwen3-4B-Q4_K_M.gguf"
+      ],
+      "size_bytes": 2497280256,
+      "estimated_ram_gb": 3.2,
+      "platforms": [
+        "Windows",
+        "Linux"
+      ],
+      "ram_tier": "8 GB",
+      "license": "Apache-2.0",
+      "notes": "For PCs with less memory: faster and simpler replies."
+    },
+    {
+      "id": "qwen3-4b-mlx-4bit",
+      "name": "Qwen3 4B · MLX 4-bit",
+      "repo_id": "mlx-community/Qwen3-4B-4bit",
+      "backend": "mlx",
+      "formats": [
+        "MLX safetensors · 4-bit g64"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 2263022529,
+      "estimated_ram_gb": 2.8,
+      "platforms": [
+        "macOS Apple Silicon"
+      ],
+      "ram_tier": "8 GB",
+      "license": "Apache-2.0",
+      "notes": "For Macs with less memory: faster and simpler replies."
+    },
+    {
+      "id": "qwen3-06b-mlx",
+      "name": "Qwen3 0.6B · 4-bit",
+      "repo_id": "mlx-community/Qwen3-0.6B-4bit",
+      "backend": "mlx",
+      "formats": [
+        "safetensors"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 335450584,
+      "estimated_ram_gb": 0.8,
+      "platforms": [
+        "macOS Apple Silicon"
+      ],
+      "ram_tier": "up to 16 GB",
+      "license": "Apache-2.0",
+      "notes": "Compact default; verified HF repo, Qwen3 0.6B, MLX 4-bit."
+    },
+    {
+      "id": "qwen3-06b-transformers",
+      "name": "Qwen3 0.6B · safetensors",
+      "repo_id": "Qwen/Qwen3-0.6B",
+      "backend": "transformers",
+      "formats": [
+        "safetensors"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 1503300328,
+      "estimated_ram_gb": 3.0,
+      "platforms": [
+        "Windows",
+        "Linux",
+        "macOS"
+      ],
+      "ram_tier": "4 GB model budget",
+      "license": "Apache-2.0",
+      "notes": "Verified HF repo; unquantized weights, larger disk and runtime memory than the 4-bit defaults."
+    },
+    {
+      "id": "qwen3-06b-gguf",
+      "name": "Qwen3 0.6B · IQ4_XS",
+      "repo_id": "unsloth/Qwen3-0.6B-GGUF",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF"
+      ],
+      "files": [
+        "Qwen3-0.6B-IQ4_XS.gguf"
+      ],
+      "size_bytes": 367804096,
+      "estimated_ram_gb": 1.2,
+      "platforms": [
+        "Windows",
+        "Linux",
+        "macOS"
+      ],
+      "ram_tier": "up to 16 GB",
+      "license": "Apache-2.0",
+      "notes": "Cross-platform small GGUF default; requires llama.cpp with IQ4_XS support."
+    },
+    {
+      "id": "bonsai-17b-mlx-1bit",
+      "name": "Bonsai 1.7B · MLX 1-bit",
+      "repo_id": "prism-ml/Bonsai-1.7B-mlx-1bit",
+      "backend": "mlx",
+      "formats": [
+        "MLX safetensors"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 269060904,
+      "estimated_ram_gb": 0.8,
+      "platforms": [
+        "macOS Apple Silicon"
+      ],
+      "ram_tier": "up to 16 GB",
+      "license": "Apache-2.0",
+      "runtime_requirement": "PrismML fork of MLX with 1-bit g128 kernels",
+      "supported_by_upstream": true,
+      "notes": "Supported by the engine custom 1-bit affine repack to upstream MLX 2-bit affine."
+    },
+    {
+      "id": "bonsai-8b-mlx-1bit",
+      "name": "Bonsai 8B · MLX 1-bit",
+      "repo_id": "prism-ml/Bonsai-8B-mlx-1bit",
+      "backend": "lowbit",
+      "formats": [
+        "MLX safetensors · 1-bit g128"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 1280131424,
+      "estimated_ram_gb": 2.4,
+      "platforms": [
+        "macOS Apple Silicon"
+      ],
+      "ram_tier": "16 GB (not upstream-compatible)",
+      "license": "Apache-2.0",
+      "runtime_requirement": "No fork; engine repacks 1-bit affine tensors into upstream MLX 2-bit affine",
+      "supported_by_upstream": true,
+      "notes": "Verified 8B repo and default candidate; repacked by the engine into upstream MLX 2-bit affine."
+    },
+    {
+      "id": "bonsai-4b-mlx-1bit",
+      "name": "Bonsai 4B · MLX 1-bit",
+      "repo_id": "prism-ml/Bonsai-4B-mlx-1bit",
+      "backend": "lowbit",
+      "formats": [
+        "MLX safetensors · 1-bit g128"
+      ],
+      "files": [
+        "model.safetensors"
+      ],
+      "size_bytes": 628865840,
+      "estimated_ram_gb": 1.4,
+      "platforms": [
+        "macOS Apple Silicon"
+      ],
+      "ram_tier": "16 GB (not upstream-compatible)",
+      "license": "Apache-2.0",
+      "runtime_requirement": "No fork; engine repacks 1-bit affine tensors into upstream MLX 2-bit affine",
+      "supported_by_upstream": true,
+      "notes": "Verified repo; supported by the engine custom 1-bit affine repack."
+    },
+    {
+      "id": "bonsai-17b-gguf-1bit",
+      "name": "Bonsai 1.7B · GGUF 1-bit",
+      "repo_id": "prism-ml/Bonsai-1.7B-gguf",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF Q1_0"
+      ],
+      "files": [
+        "Bonsai-1.7B-Q1_0.gguf"
+      ],
+      "size_bytes": 248302272,
+      "estimated_ram_gb": 1.2,
+      "platforms": [
+        "Windows",
+        "Linux",
+        "macOS"
+      ],
+      "ram_tier": "up to 16 GB",
+      "license": "Apache-2.0",
+      "runtime_requirement": "PrismML llama.cpp fork (branch prism) with Q1_0 kernels",
+      "supported_by_upstream": false,
+      "notes": "Standard llama.cpp/python bindings may reject this Q1_0 packing. Requires PrismML's llama.cpp fork."
+    },
+    {
+      "id": "bonsai-8b-gguf-1bit",
+      "name": "Bonsai 8B · GGUF 1-bit",
+      "repo_id": "prism-ml/Bonsai-8B-gguf",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF Q1_0 g128"
+      ],
+      "files": [
+        "Bonsai-8B-Q1_0.gguf"
+      ],
+      "size_bytes": 1158654496,
+      "estimated_ram_gb": 2.4,
+      "platforms": [
+        "Windows",
+        "Linux",
+        "macOS"
+      ],
+      "ram_tier": "16 GB (PrismML runtime required)",
+      "license": "Apache-2.0",
+      "runtime_requirement": "PrismML fork of llama.cpp with Q1_0 g128 kernels",
+      "supported_by_upstream": false,
+      "notes": "Verified repo; its model card requires PrismML's llama.cpp fork."
+    },
+    {
+      "id": "bonsai-4b-gguf-1bit",
+      "name": "Bonsai 4B · GGUF 1-bit",
+      "repo_id": "prism-ml/Bonsai-4B-gguf",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF Q1_0 g128"
+      ],
+      "files": [
+        "Bonsai-4B-Q1_0.gguf"
+      ],
+      "size_bytes": 572270624,
+      "estimated_ram_gb": 1.3,
+      "platforms": [
+        "Windows",
+        "Linux",
+        "macOS"
+      ],
+      "ram_tier": "16 GB (PrismML runtime required)",
+      "license": "Apache-2.0",
+      "runtime_requirement": "PrismML fork of llama.cpp with Q1_0 g128 kernels",
+      "supported_by_upstream": false,
+      "notes": "Verified repo; its model card requires PrismML's llama.cpp fork."
+    },
+    {
+      "id": "bonsai2-2b-q2",
+      "name": "Ternary Bonsai 2 · Q2_0",
+      "repo_id": "prism-ml/Ternary-Bonsai-2-2B-gguf",
+      "backend": "llamacpp",
+      "formats": [
+        "GGUF Q2_0"
+      ],
+      "files": [
+        "Ternary-Bonsai-2-2B-Q2_0.gguf"
+      ],
+      "size_bytes": 546689504,
+      "estimated_ram_gb": 2.5,
+      "platforms": [
+        "Windows",
+        "Linux",
+        "macOS"
+      ],
+      "ram_tier": "4 GB model budget",
+      "license": "Apache-2.0",
+      "runtime_requirement": "Upstream llama.cpp b11556+ for Q2_0; PrismML fork for PTQ1_0 and PQ2_0",
+      "supported_by_upstream": true,
+      "notes": "Q2_0 is the upstream-compatible packing; PTQ1_0/PQ2_0 files require PrismML's fork. Vision mmproj is not included."
+    }
+  ]
+}
