@@ -75,7 +75,15 @@ class VoiceService:
                 env['PYTHONPATH'] = cuda + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
         except Exception:
             pass
-        kw = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {}
+        kw = {}
+        if os.name == 'nt':                          # no console window flashes up; its messages go to data/voice/voice_server.log
+            kw['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            try:
+                from engine import paths
+                os.makedirs(os.path.join(paths.DATA, 'voice'), exist_ok=True)
+                kw['stderr'] = open(os.path.join(paths.DATA, 'voice', 'voice_server.log'), 'w', encoding='utf-8', errors='replace')
+            except OSError:
+                pass
         self.proc = subprocess.Popen([python, os.path.join(HERE, 'voice_server.py')], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1, env=env, **kw)
         self.relay = threading.Thread(target=self._relay, name='voice-relay', daemon=True)

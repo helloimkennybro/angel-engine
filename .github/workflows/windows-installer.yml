@@ -117,6 +117,7 @@ jobs:
         shell: pwsh
         env:
           ANGEL_FIRSTRUN_AUTO: '1'
+          ANGEL_TIMELINE: '1'
           GALLIUM_DRIVER: llvmpipe
         run: |
           $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
@@ -127,12 +128,20 @@ jobs:
       - name: Lecture mode (a long explanation spoken while she writes)
         shell: pwsh
         env:
+          ANGEL_TIMELINE: '1'
           GALLIUM_DRIVER: llvmpipe
         run: |
           $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
           & "$app\python\python.exe" tools\installed_test.py --app "$app\app" --shots "$PWD\shots" --minutes 30 --lecture
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Keep the logs (her voice process, the launch timeline)
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($f in "$env:LOCALAPPDATA\Angel Engine\data\voice\voice_server.log", "$env:LOCALAPPDATA\Angel Engine\data\launch_timeline.log") {
+            if (Test-Path $f) { Copy-Item $f shots\ } }
       - name: Start it the way a user does
         shell: pwsh
         env:

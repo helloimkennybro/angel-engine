@@ -125,11 +125,32 @@ def watch(_dt):
             return
     if win.llm.error:
         mark('llm_error', 'brain error:', win.llm.error)
+    proc = getattr(win.voice, 'proc', None)
+    if proc is not None and proc.poll() is not None and 'voice' not in first:
+        say('FAIL her voice process ended with code %s before it was ready' % proc.returncode)
+        diagnose()
+        return win.close()
     if time.monotonic() > end:
         capture('installed_timeout')
         say('FAIL out of time; have', sorted(first), 'brain error:', win.llm.error)
+        diagnose()
         return win.close()
     pyglet.clock.schedule_once(watch, 0.25)
+
+
+def diagnose():
+    """After a failure: the voice process's state and the ends of its log and of the launch timeline."""
+    from engine import paths
+    proc = getattr(win.voice, 'proc', None)
+    say('voice process:', None if proc is None else 'pid %s, exit code %s' % (proc.pid, proc.poll()))
+    for name in (os.path.join('voice', 'voice_server.log'), 'launch_timeline.log'):
+        path = os.path.join(paths.DATA, name)
+        try:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                tail = f.read()[-6000:]
+        except OSError as ex:
+            tail = '(%s)' % ex
+        print('----- end of %s -----\n%s\n-----' % (path, tail), flush=True)
 
 
 pyglet.clock.schedule_once(watch, 0.25)
