@@ -51,6 +51,7 @@ from engine.app.main import Viewer
 win = Viewer(visible=True)
 say('window open:', win.ctx.info.RENDERER, '| GL', win.ctx.gl_version, '| voice process:', win.voice is not None)
 seen, first, end = {}, {}, time.monotonic() + args.minutes * 60
+opened, VOICE_LIMIT = time.monotonic(), 15 * 60      # her voice took ~2.5 min on a 2-core machine; 15 min means it hangs
 LECTURE_PARTS = 3
 parts_seen = {'n': 0}
 if args.lecture:
@@ -126,6 +127,10 @@ def watch(_dt):
     if win.llm.error:
         mark('llm_error', 'brain error:', win.llm.error)
     proc = getattr(win.voice, 'proc', None)
+    if 'voice' not in first and 'sent' not in first and time.monotonic() - opened > VOICE_LIMIT:
+        say('FAIL her voice was not ready %d min after the window opened' % (VOICE_LIMIT // 60))
+        diagnose()
+        return win.close()
     if proc is not None and proc.poll() is not None and 'voice' not in first:
         say('FAIL her voice process ended with code %s before it was ready' % proc.returncode)
         diagnose()

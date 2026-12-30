@@ -113,11 +113,18 @@ jobs:
           if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw "not the pinned Mesa" }
           7z x mesa.7z -omesa x64 -r | Out-Null
           Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll "$env:LOCALAPPDATA\Programs\Angel Engine\python"
+      - name: Probe (diagnosis) - torch imports in a child process, with and without CREATE_NO_WINDOW
+        if: ${{ inputs.from_run }}
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" -c "import subprocess, sys, time`nfor flags in (0, 0x08000000):`n    t = time.time()`n    try:`n        p = subprocess.run([sys.executable, '-c', 'import torch; print(torch.__version__)'], capture_output=True, text=True, timeout=300, creationflags=flags)`n        print('flags', hex(flags), 'code', p.returncode, 'out', p.stdout.strip(), 'err', p.stderr.strip()[-300:], '%.1f s' % (time.time() - t))`n    except subprocess.TimeoutExpired:`n        print('flags', hex(flags), 'TIMED OUT after 300 s')"
       - name: First run, one message, her reply, subtitle and voice
         shell: pwsh
         env:
           ANGEL_FIRSTRUN_AUTO: '1'
           ANGEL_TIMELINE: '1'
+          ANGEL_VOICE_STACKS: '120'
           GALLIUM_DRIVER: llvmpipe
         run: |
           $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
