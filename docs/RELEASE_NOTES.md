@@ -49,8 +49,10 @@ lines). On first launch the setup window asks before it fetches a character's fi
 **Platform**
 * The Windows version is built and tested on GitHub's Windows machines only, which have no graphics card. It has **not been tried on a real
   Windows PC** yet.
-* On a Windows PC without an NVIDIA graphics card her voice runs on the processor and is slow: on GitHub's 2-core test machine one
-  second of speech took about 1.8 s to make, so her first sound came about 11 s after her reply. Lecture mode has gaps there.
+* On a Windows PC without an NVIDIA graphics card her voice runs on the processor and is slow. On GitHub's 2-core test machine (no
+  graphics card) her written reply came about 26 s after a message and her first sound about 40-50 s after it, because the brain and
+  the voice share the two cores; the voice alone makes a second of speech in about 1.8 s there. Lecture mode works there but pauses
+  about a minute between parts. A PC with more cores is faster; an NVIDIA card much faster (not yet measured).
 * On computers with few processor cores or no NVIDIA graphics card, Eco mode turns itself on (plainer panels, less work): Settings > Advanced.
 * The macOS app is ad-hoc signed only. Intel Macs are not built.
 
