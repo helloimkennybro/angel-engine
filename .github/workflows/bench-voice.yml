@@ -1,0 +1,87 @@
+name: bench-voice
+# Her voice's speed on a hosted Windows machine (2 cores / 4 threads, no graphics card): the app's PyTorch Irodori against
+# speech.cpp (C++/ggml, MIT) running the same model, Irodori-TTS v4.1-Small-MF, with the same sentences, reference voice,
+# caption, seed and 8 steps (tools/bench_voice.py). One engine at a time. The reference voice is made by the model from a
+# text description; no recording of anyone is used. Publishes nothing; the audio is a run artifact for listening.
+on:
+  push:
+    branches: ['bench/**']
+    paths: ['tools/bench_voice.py', '.github/workflows/bench-voice.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      SPEECH_NO_UPDATE_CHECK: '1'
+      SPEECH_MODEL_DIR: 'D:\speech-models'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The machine
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
+          Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory
+      - name: Packages (the app's)
+        run: python -m pip install --disable-pip-version-check -q -r requirements.txt
+      - name: speech.cpp v0.20.3 (Windows x64; runs on the CPU when there is no Vulkan GPU), checksum checked
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.3'
+          Invoke-WebRequest "$base/speech-0.20.3-windows-x64-vulkan.zip" -OutFile speech.zip
+          Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
+          $want = (Select-String -Path SHA256SUMS -Pattern 'windows-x64-vulkan.zip').Line.Split(' ')[0].ToLower()
+          $got = (Get-FileHash speech.zip -Algorithm SHA256).Hash.ToLower()
+          "want $want`ngot  $got" | Out-Host
+          if ($want -ne $got) { throw 'speech.cpp checksum mismatch' }
+          Expand-Archive speech.zip -DestinationPath D:\speech -Force
+          $exe = Get-ChildItem D:\speech -Recurse -Filter speech.exe | Select-Object -First 1
+          & $exe.FullName --version
+          "SPEECH=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append
+      - name: Models (pinned)
+        shell: pwsh
+        run: |
+          python -c "from huggingface_hub import hf_hub_download as h; r='9db7da1bec3d1069ef8e29732e0497be60c7b047'; [h('sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF', f'Irodori-TTS-866M-MF-v4.1-{q}.gguf', revision=r, local_dir=r'D:\m\gguf') for q in ('F16', 'Q8_0')]"
+          python -c "from huggingface_hub import hf_hub_download as h; r='ccc78f5d480b6e51b69b2d5042a14c4da04fea6e'; [h('Aratako/Irodori-TTS-v4.1-Small-MF', f, revision=r, local_dir=r'engine\models\Irodori-TTS-v4.1-Small-MF') for f in ('model.safetensors', 'tokenizer/tokenizer.json', 'tokenizer/tokenizer_config.json')]"
+          python -c "from huggingface_hub import hf_hub_download as h; h('Aratako/Semantic-DACVAE-Japanese-32dim', 'weights.pth', revision='2ad9673b0a5e8c81a387e50fe5a83b5d9af97444', local_dir=r'engine\models\Semantic-DACVAE-Japanese-32dim')"
+          Get-FileHash D:\m\gguf\*.gguf -Algorithm SHA256 | Format-Table Hash, Path
+      - name: Reference voice (made by the model from a description)
+        run: python tools/bench_voice.py --speech "%SPEECH%" --gguf D:\m\gguf\Irodori-TTS-866M-MF-v4.1-F16.gguf --make-ref ref
+        shell: cmd
+      - name: speech.cpp F16, 2 threads
+        continue-on-error: true
+        shell: cmd
+        run: python tools/bench_voice.py --speech "%SPEECH%" --gguf D:\m\gguf\Irodori-TTS-866M-MF-v4.1-F16.gguf --threads 2 --label "speech.cpp F16, 2 threads"
+      - name: speech.cpp F16, 4 threads
+        continue-on-error: true
+        shell: cmd
+        run: python tools/bench_voice.py --speech "%SPEECH%" --gguf D:\m\gguf\Irodori-TTS-866M-MF-v4.1-F16.gguf --threads 4 --label "speech.cpp F16, 4 threads"
+      - name: speech.cpp Q8_0, 2 threads
+        continue-on-error: true
+        shell: cmd
+        run: python tools/bench_voice.py --speech "%SPEECH%" --gguf D:\m\gguf\Irodori-TTS-866M-MF-v4.1-Q8_0.gguf --threads 2 --label "speech.cpp Q8_0, 2 threads"
+      - name: PyTorch fp32 (the app today), 2 threads
+        continue-on-error: true
+        shell: cmd
+        run: python tools/bench_voice.py --torch --threads 2 --label "PyTorch fp32, 2 threads"
+      - name: PyTorch fp32, 4 threads
+        continue-on-error: true
+        shell: cmd
+        run: python tools/bench_voice.py --torch --threads 4 --label "PyTorch fp32, 4 threads"
+      - name: Audio for listening
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-voice-audio
+          path: |
+            voice_out
+            ref
+          retention-days: 7

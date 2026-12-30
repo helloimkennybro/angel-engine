@@ -6,6 +6,7 @@ name: bench-brain
 on:
   push:
     branches: ['bench/**']
+    paths: ['tools/bench_brain.py', 'engine/llm/**', '.github/workflows/bench-brain.yml']
 
 permissions:
   contents: read
