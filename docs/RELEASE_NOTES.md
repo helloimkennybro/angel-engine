@@ -57,8 +57,9 @@ lines). On first launch the setup window asks before it fetches a character's fi
 **Speed and memory**
 * On a 16 GB Mac the brain (about 4.4 GB), the voice and its read-back checker (about 1.2 GB) leave little room: expect swapping if you run
   other heavy apps. On 8 GB machines turn on Eco mode (Settings > Advanced; it is on automatically for low-memory machines).
-* On an Apple-silicon Mac her voice starts about 0.5 s after a sentence of her reply is written (speech.cpp on Metal). The first time each
-  emotion is used after a fresh install, its voice clips are prepared first (a few seconds, once; the rest are prepared in the background).
+* On an Apple-silicon Mac her voice starts about 0.5 s after a sentence of her reply is written (speech.cpp on Metal). Right after a fresh
+  install her voice clips are prepared once in the background (a few minutes, the most used emotions first); a sentence in an emotion
+  that is not ready yet waits for its clips once (up to about 15 s).
 * A few short frame hitches (about 0.1 s) happen when the subtitle translator loads, shortly after launch.
 
 **Brain and voice**
