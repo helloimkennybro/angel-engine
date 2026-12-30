@@ -826,6 +826,83 @@ class AssistantUI(GalleryMixin):
         value = '#%02X%02X%02X' % color
         self.set('accent', value)
 
+    # ---------------------------------------------------------------------------------------------------- her voice, installed later
+    def _voice_need(self):
+        """(bytes still missing, label) of her voice and its parts (checked every few seconds, not every frame)."""
+        now = time.time()
+        c = getattr(self, '_vneed', None)
+        if c and now - c[0] < 5:
+            return c[1]
+        try:
+            from engine.pkgmgr import models
+            rows = [st for part, _l, st in models.needs(everything=True) if part in ('voice', 'gpu') and (part == 'voice' or st.get('wanted'))]
+            need = (sum(st['bytes'] for st in rows if st['missing']), any(st['missing'] for st in rows))
+        except Exception:
+            need = (0, False)
+        self._vneed = (now, need)
+        return need
+
+    def _voice_row(self):
+        """The 'Her voice' row: what it runs on when it is here; an Install button when it is not (setup can leave it out)."""
+        dl = getattr(self, '_vdl', None)
+        if dl and dl['state'] == 'downloading':
+            frac = dl['done'] / max(1, dl['total'])
+            return [('button', 'voice_install', 'Her voice', 'Downloading her voice: %d%%. Click to pause.' % (100 * frac), 'Pause', False)]
+        size, missing = self._voice_need()
+        if missing:
+            from engine.pkgmgr import fmt_size
+            why = dl['err'] if dl and dl.get('err') else 'Not installed: she answers in text only.'
+            return [('button', 'voice_install', 'Her voice', why, 'Install (%s)' % fmt_size(size), False)]
+        return [('info', 'engine', 'Voice engine', '', f"Irodori-TTS  ·  {self.info.get('voice', 'off')}")]
+
+    def _voice_install(self):
+        """Download her voice (and, on the GPU version, its graphics-card runtime) in a thread; then start it without a restart."""
+        dl = getattr(self, '_vdl', None)
+        if dl and dl['state'] == 'downloading':
+            dl['cancel'].set()
+            return
+        from engine.pkgmgr import models
+        need = models.disk_problem(self._voice_need()[0])
+        if need:
+            self.toast(need)
+            return
+        dl = self._vdl = {'state': 'downloading', 'done': 0, 'total': max(1, self._voice_need()[0]), 'err': '', 'cancel': threading.Event()}
+        models.set_wanted('voice', True)
+
+        def work():
+            base = 0
+            try:
+                for part in ('voice', 'gpu'):
+                    row = next((st for q, _l, st in models.needs(everything=True) if q == part), None)
+                    if not row or not row['missing'] or (part == 'gpu' and not row.get('wanted')):
+                        continue
+
+                    def progress(info, b=base):
+                        dl['done'] = b + info['done']
+                    rep = models.fetch(part, cancel=dl['cancel'], progress=progress)
+                    base += row['bytes']
+                    if rep['cancelled']:
+                        dl.update(state='paused', err='Paused: what arrived is kept. Click Install to go on.')
+                        return
+                    if rep['failed'] or rep['nolink']:
+                        dl.update(state='error', err='Some files did not download (%s). Check the connection and try again.' %
+                                  ((rep['failed'] or [('', 'no link')])[0][1]))
+                        return
+                dl['state'] = 'done'
+            except Exception as ex:
+                dl.update(state='error', err='%s: %s' % (type(ex).__name__, ex))
+            finally:
+                self._vneed = None
+                pyglet.clock.schedule_once(lambda _dt: self._voice_installed(), 0)      # (the voice process starts on the main thread)
+        threading.Thread(target=work, daemon=True, name='voice-install').start()
+
+    def _voice_installed(self):
+        dl = getattr(self, '_vdl', None)
+        if not dl or dl['state'] != 'done':
+            return
+        start = getattr(self.win, 'start_voice', None)
+        self.toast('Her voice is installed.' + (' She is warming it up.' if start and start() else ' It starts with the next launch.'), 5)
+
     def toast(self, text, seconds=3.5):
         self.toast_text, self.toast_until = text, time.perf_counter() + seconds
 
@@ -1877,8 +1954,7 @@ class AssistantUI(GalleryMixin):
                 ('toggle', 'lecture', 'Lecture mode', 'Long explanations, spoken while she writes. Stop with Cmd/Ctrl+.'),
                 ('slider', 'voice', 'Voice volume', ''),
                 ('slider', 'music', 'Music volume', 'Background music; it dips while she talks.'),
-                ('info', 'mic', 'Microphone', '', self.mic.name or 'Not found'),
-                ('info', 'engine', 'Voice engine', '', f"Irodori-TTS  ·  {self.info.get('voice', 'off')}")],
+                ('info', 'mic', 'Microphone', '', self.mic.name or 'Not found')] + self._voice_row(),
             'Character': [                                    # (her outfits are in the Library: not repeated here)
                 ('toggle', 'follow', 'Eyes follow cursor', 'She watches the pointer.'),
                 ('toggle', 'touch', 'Touch reactions', 'Head pats and pokes.'),
@@ -2413,6 +2489,8 @@ class AssistantUI(GalleryMixin):
                 elif u.state not in ('checking', 'downloading'):
                     if not u.check_async():
                         pass
+        elif name == 'btn:voice_install':
+            self._voice_install()
         elif name == 'btn:eco':
             self.set('eco', eco.next_mode(self.settings))
             self.toast('Eco mode: ' + eco.describe(self.settings))

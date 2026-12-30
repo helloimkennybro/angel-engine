@@ -60,8 +60,18 @@ class VoiceService:
         self.next_tx = 0
         self.quiet_sent = -1e9
         self.on_chunk_play = None                    # callback(rid, text) when a chunk's audio starts (the app's subtitle card)
+        env = dict(os.environ)
+        try:
+            from engine.pkgmgr import models
+            env['ANGEL_VOICE_MODEL'] = models.voice_model_file()          # (the default voice, or the Hugging Face one the user picked)
+            cuda = models.gpu_runtime_dir()                               # the GPU version on an NVIDIA PC: torch's CUDA build, for this
+            if cuda:                                                      # process only (the app itself keeps the bundled torch)
+                env['PYTHONPATH'] = cuda + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
+        except Exception:
+            pass
+        kw = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {}
         self.proc = subprocess.Popen([python, os.path.join(HERE, 'voice_server.py')], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
+                                     stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1, env=env, **kw)
         self.relay = threading.Thread(target=self._relay, name='voice-relay', daemon=True)
         self.relay.start()
 

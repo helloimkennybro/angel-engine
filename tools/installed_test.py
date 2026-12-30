@@ -4,7 +4,9 @@
     <install>/python/python(.exe) tools/installed_test.py --app <install>/app --shots <folder> [--minutes 10]
 
 ANGEL_HOME must point at a throw-away folder. ANGEL_FIRSTRUN_AUTO=1 lets the setup window download everything by itself.
-One message, one spoken reply. Exit status 0 when everything arrived."""
+One message, one spoken reply. Exit status 0 when everything arrived.
+--lecture: lecture mode instead (a long explanation spoken while she writes); passes when LECTURE_PARTS spoken parts finished with no
+voice or brain error, and logs when each part finished (a stall shows as a long gap)."""
 import argparse
 import os
 import sys
@@ -15,6 +17,7 @@ ap.add_argument('--app', required=True)
 ap.add_argument('--shots', required=True)
 ap.add_argument('--minutes', type=float, default=10)
 ap.add_argument('--loud', action='store_true', help='let the sound out of the speakers')
+ap.add_argument('--lecture', action='store_true', help='test lecture mode')
 args = ap.parse_args()
 assert os.environ.get('ANGEL_HOME'), 'set ANGEL_HOME to a throw-away folder first'
 shots, app = os.path.abspath(args.shots), os.path.abspath(args.app)
@@ -48,6 +51,11 @@ from engine.app.main import Viewer
 win = Viewer(visible=True)
 say('window open:', win.ctx.info.RENDERER, '| GL', win.ctx.gl_version, '| voice process:', win.voice is not None)
 seen, first, end = {}, {}, time.monotonic() + args.minutes * 60
+LECTURE_PARTS = 3
+parts_seen = {'n': 0}
+if args.lecture:
+    win.ui.settings['lecture'] = True
+    win.setting('lecture', True)
 
 
 def capture(name):
@@ -75,10 +83,28 @@ def watch(_dt):
         mark('brain', 'brain ready:', win.llm.config.get('backend'), win.llm.config.get('repo_id'))
     if 'voice' in first and 'brain' in first and not win.ctrl.intro and 'sent' not in first:
         seen['colours'] = capture('installed_1_ready')
-        win.ui.field.set('こんにちは、ユウカ！')
+        win.ui.field.set('二次方程式の解き方を、例を一つ使って順番に詳しく説明して。' if args.lecture else 'こんにちは、ユウカ！')
         win.ui.send()
         mark('sent', 'message sent')
-    if 'sent' in first:
+    if 'sent' in first and args.lecture:
+        rid = (win._lecture or {}).get('rid') or win._lecture_log.get('rid')
+        done = win.voice.parts_done.get(rid, 0) if rid is not None else 0
+        if done > parts_seen['n']:
+            parts_seen['n'] = done
+            say('lecture: part %d spoken (%d lines written so far, brain %s)' % (done, len(win._lecture_log.get('lines') or []),
+                                                                                 'writing' if win.llm.busy else 'done'))
+        st = win.voice.stats.get(rid) if rid is not None else None
+        if st and st.get('op') == 'error':
+            say('FAIL voice error:', st)
+            return win.close()
+        if done >= LECTURE_PARTS or (rid is not None and win._lecture is None and not win.llm.busy and done >= 1 and rid not in win.voice.requests):
+            seen.update(reply='lecture', english='-', spoken={'parts': done})
+            capture('installed_2_lecture')
+            mark('shot2', 'lecture ok: %d parts' % done)
+            win.llm.stop()
+            pyglet.clock.schedule_once(lambda _d: win.close(), 1.0)
+            return
+    elif 'sent' in first:
         for m in (win.ui.cur or {'messages': []})['messages']:
             if m['who'] == 'yuuka' and m.get('text'):
                 seen['reply'] = m['text']

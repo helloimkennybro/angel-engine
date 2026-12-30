@@ -325,6 +325,12 @@ class LLMService:
                 if os.path.isdir(path) and file_path:
                     path = os.path.join(path, file_path)
                 return LlamaCppBackend(path, config.get('params', {}).get('context', 4096))
+            if backend == 'openvino':
+                from .openvino import OpenVINOBackend
+                return OpenVINOBackend(path, 'CPU', config.get('params', {}).get('context', 4096))
+            if backend == 'rapidmlx':
+                from .rapid_mlx import RapidMLXBackend
+                return RapidMLXBackend(path)
             if backend == 'transformers':
                 return TransformersBackend(path)
             if backend == 'lowbit':

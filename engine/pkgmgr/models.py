@@ -15,8 +15,10 @@ from engine import paths
 from engine.pkgmgr import Cancelled, PackageError, assets, fmt_size
 
 LIST = os.path.join(paths.ENGINE, 'model_packs.json')
-PARTS = ('voice', 'brain', 'subtitles')
+CHOICES = os.path.join(paths.DATA, 'models.json')    # the user's own picks: which parts, and any Hugging Face model instead of a default
+PARTS = ('voice', 'brain', 'subtitles', 'gpu')
 SPARE_BYTES = 1 << 30                    # leave this much of the disk free
+BUILD = os.environ.get('ANGEL_BUILD', 'cpu' if sys.platform != 'darwin' else 'mac')   # which Windows version this is (its launcher sets it)
 
 
 def here():
@@ -24,6 +26,80 @@ def here():
     if sys.platform == 'darwin':
         return 'macos-arm64' if platform.machine() == 'arm64' else 'macos-x86_64'
     return 'windows' if sys.platform == 'win32' else 'linux'
+
+
+def accel():
+    """What runs her brain here: 'metal' (Apple silicon), 'cuda' (an NVIDIA card), 'gpu' (another graphics card: Vulkan) or 'cpu'.
+    ANGEL_ACCEL overrides it (tests, and a user whose card misbehaves)."""
+    forced = os.environ.get('ANGEL_ACCEL', '').strip().lower()
+    if forced in ('metal', 'cuda', 'gpu', 'cpu'):
+        return forced
+    if sys.platform == 'darwin':
+        return 'metal' if platform.machine() == 'arm64' else 'cpu'
+    from engine.llm import platform as hw
+    return hw.accel()
+
+
+def choices():
+    """{'wanted': {part: bool}, 'custom': {part: pack}} from data/models.json ({} when there is none)."""
+    try:
+        with open(CHOICES, encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_choices(**values):
+    from engine.safe_io import write_text
+    d = choices()
+    d.update(values)
+    write_text(CHOICES, json.dumps(d, indent=1, ensure_ascii=False))
+    return d
+
+
+def wanted(part):
+    """Does the user want this part on this computer? Every part is, until they say otherwise (the first-run window, Settings)."""
+    w = choices().get('wanted') or {}
+    return bool(w.get(part, True))
+
+
+def set_wanted(part, on):
+    w = dict(choices().get('wanted') or {})
+    w[part] = bool(on)
+    save_choices(wanted=w)
+
+
+def set_custom(part, pack):
+    """Use this pack (hf_pick.resolve) for `part` instead of the default one; None goes back to the default. The brain's choice is also
+    what the app loads (data/llm.json)."""
+    c = dict(choices().get('custom') or {})
+    if pack:
+        c[part] = pack
+    else:
+        c.pop(part, None)
+    save_choices(custom=c)
+    if part == 'brain':
+        brain = default_brain()
+        if brain:
+            from engine.llm.config import load_config, save_config
+            cfg = load_config()
+            cfg.update(provider='local', local_path='', **brain)
+            save_config(cfg)
+
+
+def voice_model_file():
+    """Her voice checkpoint: the default Irodori-TTS, or the Hugging Face one the user picked."""
+    for p in packs():
+        if p['id'] in ('voice', 'custom-voice'):
+            return os.path.join(folder(p), 'model.safetensors')
+    return os.path.join(paths.MODELS, 'Irodori-TTS-v4.1-Small-MF', 'model.safetensors')
+
+
+def gpu_runtime_dir():
+    """Where the CUDA build of torch for her voice is unpacked (the GPU version, on a PC with an NVIDIA card), or '' when it is not."""
+    d = os.path.join(paths.MODELS, 'runtime', 'torch-cuda')
+    return d if os.path.isfile(os.path.join(d, 'READY')) else ''
 
 
 def folder(pack):
@@ -40,11 +116,27 @@ def packs(system=None, ram_gb=None):
     ram_gb = ram_gb or 16.0                      # (unknown: the normal size)
     with open(LIST, encoding='utf-8') as f:
         listed = json.load(f)['packs']
-    out = []
+    out, kind = [], None
     for p in listed:
         low, high = p.get('ram_gb') or (0, 0)
-        if system in p['platforms'] and ram_gb >= low and (not high or ram_gb < high):
-            out.append(p)
+        if system not in p['platforms'] or ram_gb < low or (high and ram_gb >= high):
+            continue
+        if p.get('accel'):                               # (a pack for one kind of hardware: OpenVINO on a processor, CUDA on NVIDIA)
+            kind = kind or accel()
+            if kind not in p['accel']:
+                continue
+        if p.get('build') and p['build'] != BUILD:       # (a pack only one Windows version needs: the GPU one's CUDA voice)
+            continue
+        if p.get('driver'):                              # (CUDA builds: the NVIDIA driver they need)
+            from engine.llm.platform import nvidia_driver
+            have, (lo, hi) = nvidia_driver()[1], p['driver']
+            if have < lo or (hi and have >= hi):
+                continue
+        out.append(p)
+    custom = (choices().get('custom') or {})
+    for part, mine in custom.items():
+        if isinstance(mine, dict) and system in mine.get('platforms', ()) and mine.get('files'):
+            out = [p for p in out if p['part'] != part or (part == 'voice' and p['id'] != 'voice')] + [mine]
     return out
 
 
@@ -52,18 +144,23 @@ def default_brain(system=None, ram_gb=None):
     """{'backend', 'repo_id', 'gguf_file'} of the brain a fresh install gets on this computer, or None."""
     for p in packs(system, ram_gb):
         if p['part'] == 'brain':
-            gguf = next((f['path'] for f in p['files'] if f['path'].endswith('.gguf')), '')
-            return {'backend': 'llamacpp' if gguf else 'mlx', 'repo_id': p['page'].split('huggingface.co/', 1)[1], 'gguf_file': gguf}
+            gguf = p.get('gguf_file') or next((f['path'] for f in p['files'] if f['path'].endswith('.gguf')), '')
+            ov = any(f['path'] == 'openvino_model.xml' for f in p['files'])
+            backend = p.get('backend') or ('openvino' if ov else 'llamacpp' if gguf else 'mlx')
+            return {'backend': backend, 'repo_id': p['page'].split('huggingface.co/', 1)[1], 'gguf_file': gguf if backend == 'llamacpp' else ''}
     return None
 
 
 def missing_files(pack):
     root = folder(pack)
-    return [f for f in pack['files'] if not os.path.isfile(os.path.join(root, *f['path'].split('/')))]
+    return [f for f in pack['files'] if not os.path.isfile(os.path.join(root, *f['path'].split('/')))
+            and not os.path.isfile(os.path.join(root, *f['path'].split('/')) + '.unpacked')]
 
 
 def _wanted(part):
     """The user's own choices count: with another model or an API chosen for the brain, the default one is not needed."""
+    if not wanted(part):
+        return False
     if part != 'brain':
         return True
     from engine.llm.config import load_config
@@ -71,19 +168,33 @@ def _wanted(part):
     return cfg.get('provider') == 'local' and not cfg.get('local_path') and bool(brain) and cfg.get('repo_id') == brain['repo_id']
 
 
-def needs():
-    """[(part, label, status)] of what this computer still misses; status has 'missing', 'bytes', 'hosts', 'license' like a character's."""
+def main_pack(part):
+    """The pack that names the model of a part (the user's own pick, else the default): the one the window shows."""
+    mine = [p for p in packs() if p['part'] == part]
+    return next((p for p in mine if p.get('custom')), None) or next((p for p in mine if p['id'] in ('voice', 'gpu-voice')), None) or \
+        (mine[0] if mine else None)
+
+
+def needs(everything=False):
+    """[(part, label, status)] of what this computer still misses; status has 'missing', 'bytes', 'hosts', 'license' like a character's,
+    plus 'wanted' (the user's choice) and 'model' (the Hugging Face repo). everything=True also lists the parts the user turned off and
+    the ones already complete (the first-run window shows them all, with a box to tick)."""
     out = []
     for part in PARTS:
-        if not _wanted(part):
-            continue
         mine = [(p, missing_files(p)) for p in packs() if p['part'] == part]
+        if not mine:
+            continue
+        want = _wanted(part)
         files = [f for _p, fs in mine for f in fs]
-        if files:
-            out.append((part, next(p['label'] for p, fs in mine if fs), {
-                'missing': len(files), 'bytes': sum(_left(p, f) for p, fs in mine for f in fs),
-                'hosts': sorted({urllib.parse.urlparse(f['url']).netloc for f in files}),
-                'license': ', '.join('%s (%s)' % (p['page'].split('huggingface.co/', 1)[1], p['license']) for p, fs in mine if fs)}))
+        if not everything and (not want or not files):
+            continue
+        main = main_pack(part)
+        out.append((part, next((p['label'] for p, fs in mine if fs), main['label']), {
+            'missing': len(files), 'bytes': sum(_left(p, f) for p, fs in mine for f in fs),
+            'hosts': sorted({urllib.parse.urlparse(f['url']).netloc for f in files}),
+            'license': ', '.join('%s (%s)' % (p['page'].split('huggingface.co/', 1)[-1], p['license']) for p, fs in mine if fs),
+            'wanted': want, 'model': main['page'].split('huggingface.co/', 1)[-1] if 'huggingface.co/' in main['page'] else main['label'],
+            'custom': bool(main.get('custom')), 'warn': main.get('warn', '')}))
     return out
 
 
@@ -129,7 +240,8 @@ def fetch(part, cancel=None, progress=None, timeout=40, retries=20):
         say()
 
     for pack, f in todo:
-        entry = {'path': f['path'], 'urls': [f['url']], 'size': f['size'], 'hashes': {'sha256': f['sha256']}, 'max': f['size'], 'resume': True}
+        hashes = {k: f[k] for k in ('sha256', 'gitsha1') if f.get(k)}
+        entry = {'path': f['path'], 'urls': [f['url']], 'size': f['size'], 'hashes': hashes, 'max': f['size'], 'resume': True}
         root = folder(pack)
         try:
             os.makedirs(root, exist_ok=True)
@@ -144,4 +256,36 @@ def fetch(part, cancel=None, progress=None, timeout=40, retries=20):
         except Exception as err:                         # one file must not stop the others
             report['failed'].append((pack['folder'] + '/' + f['path'], '%s: %s' % (type(err).__name__, err)))
         say(f['path'])
+    if not report['failed'] and not report['cancelled']:
+        for pack in {p['id']: p for p, _f in todo}.values():
+            if pack.get('unpack'):
+                try:
+                    _unpack(pack)
+                except Exception as err:
+                    report['failed'].append((pack['folder'], 'could not unpack: %s: %s' % (type(err).__name__, err)))
     return report
+
+
+def _unpack(pack):
+    """A pack that is a program, not weights (the CUDA build of torch, a wheel = a zip): unpack it next to the download, then mark it
+    READY. Only what the zip names inside its own folder is written."""
+    import zipfile
+    root = folder(pack)
+    dest = os.path.join(root, pack['unpack'])
+    if os.path.isfile(os.path.join(dest, 'READY')):
+        return
+    shutil.rmtree(dest, ignore_errors=True)
+    for f in pack['files']:
+        src = os.path.join(root, *f['path'].split('/'))
+        with zipfile.ZipFile(src) as z:
+            for m in z.infolist():
+                target = os.path.realpath(os.path.join(dest, m.filename))
+                if not target.startswith(os.path.realpath(dest) + os.sep):
+                    raise PackageError('%s would unpack outside its folder' % m.filename)
+            z.extractall(dest)
+        if pack.get('drop_download', True):
+            os.remove(src)
+            with open(src + '.unpacked', 'w') as mark:     # (the zip is gone on purpose: it is not "missing")
+                mark.write(f['sha256'])
+    with open(os.path.join(dest, 'READY'), 'w') as f:
+        f.write(pack['id'])

@@ -1,7 +1,13 @@
 """Build a self-contained Angel Engine for macOS (Apple silicon) or Windows (64-bit) from this checkout. Stdlib only; needs network
 access. The macOS app is built on a Mac, the Windows one by .github/workflows/windows-installer.yml:
 
-    python tools/build_portable.py --target macos-arm64|windows-x64 [--out dist] [--version 1.0.0-alpha.2] [--dmg]
+    python tools/build_portable.py --target macos-arm64|windows-x64 [--variant cpu|gpu] [--out dist] [--version 1.0.0-alpha.2] [--dmg]
+
+Windows comes in two versions (--variant), both tuned for her brain's speed on that hardware:
+  cpu   for any PC: her brain runs on OpenVINO GenAI (int4, its own CPU kernels; prefix caching), or llama.cpp's Vulkan build when the PC
+        has a graphics card; her voice on the processor.
+  gpu   the same, plus llama.cpp's CUDA build for an NVIDIA card (falls back to Vulkan) and, on an NVIDIA PC, the first start downloads
+        torch's CUDA build so her voice runs on the card too (engine/model_packs.json "gpu-voice": too big for the installer).
 
 --dmg (on a Mac) also packs the app into AngelEngine-macos-arm64.dmg. The Windows Setup.exe is made from this folder by Inno Setup
 (tools/installer_windows.iss). Windows also gets llama.cpp's official server program: it runs her brain there (MLX is Apple-only).
@@ -47,6 +53,12 @@ PBS_SHA256 = {
 }
 LLAMA_URL = 'https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-vulkan-x64.zip'     # (MIT)
 LLAMA_SHA256 = '7850b6925a12084c97f459ef95c710d979319f3fa1975d5f10f797418b9eb87a'
+LLAMA_CUDA = [   # the same llama.cpp release's CUDA 12.4 build and its runtime (any NVIDIA driver from 528 on)
+    ('https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cuda-12.4-x64.zip',
+     'a86ca76b4547d140fbd43d5410149126d15260302edc144d4f76548700269f32'),
+    ('https://github.com/ggml-org/llama.cpp/releases/download/b13810/cudart-llama-bin-win-cuda-12.4-x64.zip',
+     '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6')]
+WIN_EXTRA = ['openvino==2026.5.1', 'openvino-tokenizers==2026.5.1.0', 'openvino-genai==2026.5.1.0']   # her brain on a PC's processor
 READINGS = ('readings.db', 'matrix.npy', 'readings_overrides.json', 'IPADIC_LICENSE.txt')     # how kanji are read (engine/voice/readings.py)
 APP_DIRS = ('engine', 'assets', 'docs', 'characters')
 APP_FILES = ('run.py', 'asset_downloader.py', 'requirements.txt', 'README.md', 'LICENSE', 'CHANGELOG.md')
@@ -95,6 +107,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR args, int show) {
     SetEnvironmentVariableW(L"PYTHONPYCACHEPREFIX", cache);
     SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
     SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
+    set_default(L"ANGEL_BUILD", L"@VARIANT@");
     swprintf_s(app, MAX_PATH, L"%s\\app", dir);
     swprintf_s(line, 8192, L"\"%s\\python\\python.exe\" \"%s\\run.py\" %s", dir, app, args ? args : L"");
     STARTUPINFOW si; PROCESS_INFORMATION pi;
@@ -116,6 +129,7 @@ if not exist "%ANGEL_HOME%\\cache\\pycache" mkdir "%ANGEL_HOME%\\cache\\pycache"
 set "PYTHONPYCACHEPREFIX=%ANGEL_HOME%\\cache\\pycache"
 set PYTHONNOUSERSITE=1
 set PYTHONUTF8=1
+if "%ANGEL_BUILD%"=="" set ANGEL_BUILD=@VARIANT@
 cd /d "%~dp0app"
 start "" "%~dp0python\\pythonw.exe" run.py %*
 '''
@@ -204,7 +218,7 @@ def install_packages(pyhome, target):
         return
     exe = python_exe(pyhome, target)
     reqs = os.path.join(ROOT, 'requirements.txt')
-    extra = COMMON_EXTRA + (MAC_EXTRA if target.startswith('macos') else [])
+    extra = COMMON_EXTRA + (MAC_EXTRA if target.startswith('macos') else WIN_EXTRA)
     run([exe, '-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', '--no-cache-dir', '-r', reqs] + extra)
 
 
@@ -320,7 +334,24 @@ def build_dmg(app, out):
     say('%s: %.0f MB' % (dmg, os.path.getsize(dmg) / 1e6))
 
 
-def build_windows(out, version):
+def add_llama_cuda(app):
+    """The GPU version: llama.cpp's CUDA build and the CUDA runtime it needs, beside the Vulkan one (engine/llm/llamacpp.py tries it first
+    on an NVIDIA card and falls back to Vulkan when it cannot start)."""
+    dest = os.path.join(app, 'runtime', 'llama.cpp-cuda')
+    os.makedirs(dest, exist_ok=True)
+    for url, sha in LLAMA_CUDA:
+        with zipfile.ZipFile(download(url, sha)) as z:
+            for info in z.infolist():
+                name = info.filename.rsplit('/', 1)[-1]
+                if name == 'llama-server.exe' or name.lower().endswith('.dll') or name.upper().startswith('LICENSE'):
+                    with z.open(info) as src, open(os.path.join(dest, name), 'wb') as dst:
+                        shutil.copyfileobj(src, dst)
+    if not os.path.isfile(os.path.join(dest, 'llama-server.exe')):
+        raise RuntimeError('llama-server.exe is not in the CUDA archive')
+    say('llama.cpp CUDA: %d files, %.0f MB' % (len(os.listdir(dest)), sum(os.path.getsize(os.path.join(dest, f)) for f in os.listdir(dest)) / 1e6))
+
+
+def build_windows(out, version, variant='cpu'):
     folder = os.path.join(out, NAME)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -329,10 +360,12 @@ def build_windows(out, version):
     install_packages(pyhome, 'windows-x64')
     add_readings(pyhome, 'windows-x64', os.path.join(folder, 'app'))
     add_llama(os.path.join(folder, 'app'))
+    if variant == 'gpu':
+        add_llama_cuda(os.path.join(folder, 'app'))
     say('pruned folders: %d' % prune(pyhome, keep=('tkinter',)))      # (the file picker on Windows: engine/app/pick.py)
     src = os.path.join(tempfile.mkdtemp(), 'launcher_windows.c')
     with open(src, 'w') as f:
-        f.write(WIN_LAUNCHER_C)
+        f.write(WIN_LAUNCHER_C.replace('@VARIANT@', variant))
     built = False
     if shutil.which('cl'):
         try:
@@ -344,10 +377,10 @@ def build_windows(out, version):
     if not built:
         say('AngelEngine.exe could not be compiled here; writing AngelEngine.bat instead')
         with open(os.path.join(folder, 'AngelEngine.bat'), 'w') as f:
-            f.write(WIN_LAUNCHER_BAT)
+            f.write(WIN_LAUNCHER_BAT.replace('@VARIANT@', variant))
     with open(os.path.join(folder, 'README.txt'), 'w') as f:
-        f.write('Angel Engine %s (experimental alpha)\n\nRun AngelEngine.exe (or AngelEngine.bat).\nYour characters, models, settings and chats are kept in %%LOCALAPPDATA%%\\Angel Engine.\n'
-                'Windows SmartScreen may warn about an unsigned app: More info > Run anyway.\n' % version)
+        f.write(('Angel Engine %s (experimental alpha, ' + variant.upper() + ' version)\n\nRun AngelEngine.exe (or AngelEngine.bat).\nYour characters, models, settings and chats are kept in %%LOCALAPPDATA%%\\Angel Engine.\n'
+                'Windows SmartScreen may warn about an unsigned app: More info > Run anyway.\n') % version)
     return folder
 
 
@@ -358,6 +391,7 @@ def main():
     ap.add_argument('--version', default='')
     ap.add_argument('--skip-pip', action='store_true', help='structure test only: do not install the packages')
     ap.add_argument('--dmg', action='store_true', help='macOS: also make the disk image')
+    ap.add_argument('--variant', choices=('cpu', 'gpu'), default='cpu', help='Windows: the CPU or the GPU (NVIDIA CUDA) version')
     args = ap.parse_args()
     global SKIP_PIP
     SKIP_PIP = args.skip_pip
@@ -365,9 +399,9 @@ def main():
     if not version:
         sys.path.insert(0, ROOT)
         from engine.version import VERSION as version
-    out = os.path.abspath(os.path.join(args.out, args.target))
+    out = os.path.abspath(os.path.join(args.out, args.target + ('' if args.target.startswith('macos') else '-' + args.variant)))
     os.makedirs(out, exist_ok=True)
-    result = (build_macos if args.target.startswith('macos') else build_windows)(out, version)
+    result = build_macos(out, version) if args.target.startswith('macos') else build_windows(out, version, args.variant)
     if args.dmg:
         build_dmg(result, out)
     size = sum(os.path.getsize(os.path.join(r, f)) for r, _d, fs in os.walk(result) for f in fs if os.path.isfile(os.path.join(r, f))) / 1e9

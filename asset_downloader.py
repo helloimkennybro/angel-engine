@@ -145,7 +145,7 @@ def ensure_for_launch():
             from engine.app import firstrun
             tool = {'--studio', '--no-voice', '--no-llm-autoload'} & set(sys.argv)      # (the editor and tests do not need the AI models)
             needs = firstrun.needs_for(cid) + ([] if tool else firstrun.model_needs())
-            if not needs:
+            if not firstrun.wants_window(needs):
                 return
             if not firstrun.run(needs, auto=os.environ.get('ANGEL_FIRSTRUN_AUTO') == '1'):
                 sys.exit(1)                                          # declined, or the files did not all arrive

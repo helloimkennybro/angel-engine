@@ -1,7 +1,10 @@
 """First-run window: shown by run.py when the character about to start is missing files its json says to download.
 
 It lists everything this computer still misses (her files, her voice, her brain, the subtitles), from where, how big it is and
-whose it is, asks once, downloads it all with one progress bar, and lets the app start. She can also start without the AI models. It is the window version of `asset_downloader.py`: the same `assets.fetch` (hash-checked, resumable, never
+whose it is, asks once, downloads it all with one progress bar, and lets the app start. Each AI part (her voice, her brain, the subtitles,
+the graphics-card runtime) has a box to tick, with presets (everything / her voice but no AI / only her), and her voice and brain can be
+any Hugging Face model (the Change box, checked with hf_pick). The choice is remembered (data/models.json), so a part left out is not
+asked for again; Settings can install it later. It is the window version of `asset_downloader.py`: the same `assets.fetch` (hash-checked, resumable, never
 overwrites a valid file), so a double-clicked app works without a terminal. Nothing is fetched before the user presses the
 button. Stdlib + arcade only (already required)."""
 import os
@@ -23,7 +26,10 @@ BACK = (244, 245, 249)
 ACCENT = (73, 132, 232)
 ACCENT_DARK = (52, 108, 204)
 DANGER = (196, 74, 74)
-W, H = 1000, 680
+W, H = 1000, 760
+PRESETS = (('p_all', 'Everything', {'voice', 'brain', 'subtitles', 'gpu'}), ('p_voice', 'Her voice, no AI', {'voice', 'gpu'}),
+           ('p_her', 'Only her', set()))
+CHANGEABLE = ('voice', 'brain')
 
 
 def _wrap(text, chars):
@@ -56,7 +62,9 @@ class FirstRun(arcade.Window):
     def __init__(self, needs, auto=False, visible=True):
         super().__init__(W, H, 'Angel Engine: first run', resizable=False, vsync=True, visible=visible)
         self.needs = needs                                   # [(cid or 'model:<part>', display name, status dict)]
-        self.with_models = True
+        self.pick = {c[6:]: bool(st.get('wanted', True)) for c, _n, st in needs if c.startswith('model:')}
+        self.editing = None                                  # the part whose Hugging Face model is being typed, or None
+        self.field, self.edit_err, self.edit_busy = '', '', False
         self.state = 'ask'
         self.closed_ok = False
         self.report = []                                     # failures: (character, path, why)
@@ -94,21 +102,30 @@ class FirstRun(arcade.Window):
 
     # ------------------------------------------------------------------------------------------------ work
     def items(self):
-        """What the chosen button downloads: everything, or her files only."""
-        return [n for n in self.needs if n[0] not in self.finished and (self.with_models or not n[0].startswith('model:'))]
+        """What the download button fetches: her missing files and the ticked parts that still miss files."""
+        return [n for n in self.needs if n[0] not in self.finished and n[2]['missing']
+                and (not n[0].startswith('model:') or self.pick.get(n[0][6:], True))]
+
+    def chosen_bytes(self):
+        return sum(st['bytes'] for _c, _n, st in self.items())
 
     def has(self, kind):
         return any(c.startswith('model:') == (kind == 'models') for c, _n, _s in self.needs)
 
-    def start(self, with_models=True):
-        if self.state in ('downloading', 'done'):
+    def start(self):
+        if self.state in ('downloading', 'done') or self.edit_busy:
             return
-        self.with_models = with_models
+        self.editing = None
+        for part, on in self.pick.items():                  # remembered: a part left out is not asked for at the next start
+            try:
+                models.set_wanted(part, on)
+            except Exception as ex:
+                print('(could not save the model choice: %s: %s)' % (type(ex).__name__, ex))
         todo = self.items()
         self.disk = models.disk_problem(sum(st['bytes'] for _c, _n, st in todo))
         if self.disk:
             return
-        if not todo:                                         # only the models are missing and she starts without them
+        if not todo:                                         # nothing ticked is missing: she starts with what is here
             self.state, self.finished_at = 'done', time.time()
             return
         self.state = 'downloading'
@@ -153,7 +170,7 @@ class FirstRun(arcade.Window):
 
     def _recount(self):
         """After a stop or an error: what is left of each part (a part file that arrived halfway counts)."""
-        left = {'model:' + part: st for part, _n, st in models.needs()} if self.has('models') else {}
+        left = {'model:' + part: st for part, _n, st in models.needs(everything=True)} if self.has('models') else {}
         for cid, _name, st in self.needs:
             if cid in left:
                 st.update(left[cid])
@@ -171,18 +188,21 @@ class FirstRun(arcade.Window):
             self._texts[key] = t
         if t.text != text:
             t.text = text
+        if tuple(t.color[:3]) != tuple(color[:3]):
+            t.color = color
         t.x, t.y = x, y
         t.draw()
 
-    def _button(self, name, label, cx, cy, w, h, primary=True, enabled=True):
+    def _button(self, name, label, cx, cy, w, h, primary=True, enabled=True, small=False, on=False):
         hot = enabled and self.hover == name
-        fill = (ACCENT_DARK if hot else ACCENT) if primary else ((236, 238, 244) if hot else CARD)
+        fill = (ACCENT_DARK if hot else ACCENT) if primary else ((226, 234, 250) if on else (236, 238, 244) if hot else CARD)
         if not enabled:
             fill = (200, 205, 216)
         arcade.draw_rect_filled(arcade.XYWH(cx, cy, w, h), fill)
         if not primary:
-            arcade.draw_rect_outline(arcade.XYWH(cx, cy, w, h), LINE, 2)
-        self._text('b_' + name, label, cx, cy, 15, (255, 255, 255) if primary else INK, bold=True, anchor_x='center', anchor_y='center')
+            arcade.draw_rect_outline(arcade.XYWH(cx, cy, w, h), ACCENT if on else LINE, 2)
+        self._text('b_' + name, label, cx, cy, 12 if small else 15, (255, 255, 255) if primary else (ACCENT_DARK if on else INK), bold=True,
+                   anchor_x='center', anchor_y='center')
         self.buttons[name] = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2) if enabled else None
 
     def on_draw(self):
@@ -201,24 +221,35 @@ class FirstRun(arcade.Window):
         y = H - 200
         width = W - 2 * left
         if self.state == 'ask':
-            both, size = self.has('models') and self.has('files'), fmt_size(sum(st['bytes'] for c, _n, st in self.needs if c not in self.finished))
-            self._text('what', 'This computer still needs:', left, y, 17, INK, bold=True)
-            y = self._rows(left, y - 34, width) - 6
-            self._text('from', 'Downloaded from %s. Every file is checked, a stopped download goes on where it was, and nothing that is already here is '
-                               'replaced.' % self._hosts(), left, y, 13, MUTED, width=width - 10)
-            rights = ' '.join(st['license'] for c, _n, st in self.needs if not c.startswith('model:') and st.get('license'))
-            made = [st['license'] for c, _n, st in self.needs if c.startswith('model:')]
-            fine = ' '.join(dict.fromkeys([rights] if rights else [])) + ((' ' if rights else '') + 'AI models: ' + ', '.join(made) + '.' if made else '')
-            self._text('rights', fine, left, y - 46, 11, MUTED, width=width - 10)
+            self._text('what', 'What to install:', left, y, 17, INK, bold=True)
+            for i, (name, label, _parts) in enumerate(PRESETS):
+                self._button(name, label, W - left - 470 + 160 * i + 70, y + 6, 150, 32, primary=False, small=True,
+                             on=self._preset() == name)
+            y = self._rows(left, y - 40, width) - 4
+            if self.editing:
+                what = 'her voice (an Irodori-TTS model)' if self.editing == 'voice' else 'her brain (a chat model)'
+                self._text('ed1', 'Hugging Face model for %s: type or paste owner/name or its link, then Use.' % what, left, y - 6, 13, INK)
+                box = arcade.LRBT(left, W - left - 250, y - 52, y - 20)
+                arcade.draw_rect_filled(box, (250, 251, 254))
+                arcade.draw_rect_outline(box, ACCENT, 2)
+                shown = self.field[-70:] + ('|' if int(time.time() * 2) % 2 else ' ')
+                self._text('ed2', shown, left + 10, y - 42, 14, INK)
+                self._button('use', 'Checking...' if self.edit_busy else 'Use', W - left - 185, y - 36, 110, 32, enabled=not self.edit_busy, small=True)
+                self._button('back', 'Back', W - left - 60, y - 36, 110, 32, primary=False, small=True)
+                if self.edit_err:
+                    self._text('ed3', '\n'.join(_wrap(self.edit_err, 120)[:2]), left, y - 74, 12, DANGER, width=width - 10)
+            else:
+                self._text('from', 'Downloaded from %s. Every file is checked, a stopped download goes on where it was, and nothing that is already here is '
+                                   'replaced. Anything left out can be installed later in Settings.' % self._hosts(), left, y - 6, 13, MUTED, width=width - 10)
+                rights = ' '.join(dict.fromkeys(st['license'] for c, _n, st in self.needs if not c.startswith('model:') and st.get('license')))
+                made = [st['license'] for c, _n, st in self.needs if c.startswith('model:') and st.get('license')]
+                self._text('rights', rights + ((' ' if rights else '') + 'AI models: ' + ', '.join(made) + '.' if made else ''),
+                           left, y - 52, 11, MUTED, width=width - 10)
             if self.disk:
                 self._text('disk', self.disk, left, 172, 14, DANGER, bold=True)
-            if self.has('models'):
-                self._button('go', 'Download everything (%s)' % size, 725, 112, 320, 50)
-                self._button('less', 'Start without voice and brain' if not both else 'Only her, no voice or brain', 395, 112, 300, 50, primary=False)
-                self._button('quit', 'Quit', 170, 112, 110, 50, primary=False)
-            else:
-                self._button('go', 'Download and start', W / 2 + 120, 112, 280, 50)
-                self._button('quit', 'Quit', W / 2 - 150, 112, 160, 50, primary=False)
+            size = self.chosen_bytes()
+            self._button('go', ('Download %s and start' % fmt_size(size)) if size else 'Start', 700, 112, 340, 50, enabled=not self.edit_busy)
+            self._button('quit', 'Quit', 220, 112, 140, 50, primary=False)
         elif self.state == 'downloading':
             p = self.prog
             frac = min(1, p['done'] / p['total']) if p['total'] else 0
@@ -250,15 +281,79 @@ class FirstRun(arcade.Window):
         return ', '.join(names[:-1]) + ' and ' + names[-1] if len(names) > 1 else (names or ['the sources named in the character'])[0]
 
     def _rows(self, x, y, width, active=None):
-        """One line per item: its name on the left; its size, or that it is done, on the right. Returns the y below the last one."""
+        """One line per item: a box to tick (the AI parts; her own files are always needed), its name and model, its size or that it is
+        here, and a Change button for her voice and brain. Returns the y below the last one."""
+        asking = self.state == 'ask'
         for cid, name, st in self.needs:
-            done, skipped = cid in self.finished, active is not None and not self.with_models and cid.startswith('model:')
-            self._text('row_' + cid, name, x + 14, y, 15, MUTED if done or skipped else INK, bold=active == name)
-            self._text('size_' + cid, 'Done' if done else 'Later' if skipped else fmt_size(st['bytes']), x + width, y, 15,
-                       ACCENT if done else MUTED, anchor_x='right')
-            arcade.draw_line(x, y - 10, x + width, y - 10, LINE, 1)
-            y -= 32
+            part = cid[6:] if cid.startswith('model:') else None
+            on = self.pick.get(part, True) if part else True
+            done = cid in self.finished or not st['missing']
+            skipped = part is not None and not on
+            ink = MUTED if (done and not asking) or skipped else INK
+            if part and asking:
+                box = arcade.XYWH(x + 12, y + 5, 18, 18)
+                arcade.draw_rect_filled(box, ACCENT if on else CARD)
+                arcade.draw_rect_outline(box, ACCENT if on else MUTED, 2)
+                if on:
+                    arcade.draw_line(x + 6, y + 5, x + 10, y, (255, 255, 255), 3)
+                    arcade.draw_line(x + 10, y, x + 18, y + 11, (255, 255, 255), 3)
+                self.buttons['tick_' + part] = (x, y - 8, x + 330, y + 18)
+            self._text('row_' + cid, name, x + 36, y, 15, ink, bold=active == name)
+            if part and st.get('model'):
+                self._text('mod_' + cid, ('Your pick: ' if st.get('custom') else '') + st['model'], x + 36, y - 17, 11, MUTED)
+            if part in CHANGEABLE and asking and not self.editing:
+                self._button('chg_' + part, 'Change', x + width - 150, y + 2, 84, 26, primary=False, small=True)
+            label = 'Here' if done else 'Left out' if skipped else fmt_size(st['bytes'])
+            self._text('size_' + cid, label, x + width, y, 15, ACCENT if done else MUTED, anchor_x='right')
+            if st.get('warn') and asking:
+                self._text('warn_' + cid, st['warn'][:110], x + 360, y - 17, 11, DANGER)
+            arcade.draw_line(x, y - 26, x + width, y - 26, LINE, 1)
+            y -= 44
         return y
+
+    def _preset(self):
+        """Which preset the ticks match, if any."""
+        have = {p for p, on in self.pick.items() if on}
+        for name, _label, parts in PRESETS:
+            if have == parts & set(self.pick):
+                return name
+        return None
+
+    def _change(self, part):
+        self.editing, self.field, self.edit_err = part, '', ''
+
+    def _use(self):
+        """Check the typed model on Hugging Face (in a thread: it is a network call) and switch the part to it."""
+        text, part = self.field.strip(), self.editing
+        if not text or self.edit_busy:
+            return
+        self.edit_busy, self.edit_err = True, ''
+
+        def work():
+            try:
+                from engine.llm.platform import total_ram_gb
+                from engine.pkgmgr import hf_pick
+                pack = hf_pick.resolve(text, part, models.here(), total_ram_gb())
+                models.set_custom(part, pack)
+                self._refresh()
+                self.pick[part] = True
+                self.editing = None
+            except Exception as ex:
+                self.edit_err = str(ex) or type(ex).__name__
+            finally:
+                self.edit_busy = False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _refresh(self):
+        """The AI rows again (a new pick changes sizes and names); her own rows stay."""
+        rows = model_needs()
+        self.needs = [n for n in self.needs if not n[0].startswith('model:')] + rows
+        for cid, _n, st in rows:
+            self.pick.setdefault(cid[6:], bool(st.get('wanted', True)))
+        for _c, _n, st in rows:
+            for h in st['hosts']:
+                if h not in self.hosts:
+                    self.hosts.append(h)
 
     def _pace(self):
         """'   12 MB/s, about 9 min left' from the last ten seconds. Not during her many small files: their pace says nothing."""
@@ -293,21 +388,55 @@ class FirstRun(arcade.Window):
 
     def on_mouse_press(self, x, y, button, mods):
         name = self._hit(x, y)
+        if not name:
+            return
         if name == 'go':
-            self.start(True if self.state == 'ask' else self.with_models) if self.state in ('ask', 'error') else None
-        elif name == 'less':
-            if self.state == 'error':
-                self.state, self.finished_at = 'done', time.time()
-            else:
-                self.start(False)
+            if self.state in ('ask', 'error'):
+                self.start()
+        elif name == 'less':                                 # (after an error: start with what arrived)
+            self.state, self.finished_at = 'done', time.time()
         elif name == 'quit':
             self.cancel.set()
             arcade.exit()
         elif name == 'cancel':
             self.cancel.set()
+        elif self.state != 'ask' or self.edit_busy:
+            return
+        elif name.startswith('tick_'):
+            part = name[5:]
+            self.pick[part] = not self.pick.get(part, True)
+            if part == 'voice' and not self.pick[part] and 'gpu' in self.pick:
+                self.pick['gpu'] = False                     # (the graphics-card runtime is only for her voice)
+        elif name.startswith('p_'):
+            parts = next(p for n, _l, p in PRESETS if n == name)
+            for part in self.pick:
+                self.pick[part] = part in parts
+        elif name.startswith('chg_'):
+            self._change(name[4:])
+        elif name == 'use':
+            self._use()
+        elif name == 'back':
+            self.editing, self.edit_err = None, ''
+
+    def on_text(self, text):
+        if self.editing and not self.edit_busy:
+            self.field = (self.field + ''.join(ch for ch in text if ch.isprintable()))[:300]
 
     def on_key_press(self, key, mods):
         K = pyglet.window.key
+        if self.editing:
+            if key == K.BACKSPACE:
+                self.field = self.field[:-1]
+            elif key in (K.RETURN, K.ENTER):
+                self._use()
+            elif key == K.ESCAPE:
+                self.editing, self.edit_err = None, ''
+            elif key == K.V and mods & (K.MOD_COMMAND | K.MOD_CTRL):
+                try:
+                    self.field = (self.field + (self.get_clipboard_text() or '').strip())[:300]
+                except Exception:
+                    pass
+            return
         if key in (K.RETURN, K.ENTER) and self.state in ('ask', 'error'):
             self.start()
         elif key == K.ESCAPE:
@@ -356,10 +485,15 @@ def model_needs():
     if os.environ.get('ANGEL_NO_MODELS') == '1':
         return []
     try:
-        return [('model:' + part, label, st) for part, label, st in models.needs()]
+        return [('model:' + part, label, st) for part, label, st in models.needs(everything=True)]
     except Exception as ex:                                  # an unreadable list must not keep her from starting
         print('(could not check the AI models: %s: %s)' % (type(ex).__name__, ex))
         return []
+
+
+def wants_window(needs):
+    """Is anything the user wants missing? (Her own files, or a part they ticked: a part left out does not open the window again.)"""
+    return any(st['missing'] and (not c.startswith('model:') or st.get('wanted', True)) for c, _n, st in needs)
 
 
 def run(needs, auto=False):

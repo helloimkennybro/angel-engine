@@ -31,7 +31,7 @@ from irodori_tts.inference_runtime import InferenceRuntime, RuntimeKey, Sampling
 from runtime import breath, cond_cache, fast_convtr, gpu_yield, ref_latents  # noqa: E402
 
 from character_files import MODELS  # noqa: E402
-MODEL = os.path.join(MODELS, 'Irodori-TTS-v4.1-Small-MF', 'model.safetensors')
+MODEL = os.environ.get('ANGEL_VOICE_MODEL') or os.path.join(MODELS, 'Irodori-TTS-v4.1-Small-MF', 'model.safetensors')
 CODEC = os.path.join(MODELS, 'Semantic-DACVAE-Japanese-32dim', 'weights.pth')
 SR = 48000
 

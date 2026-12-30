@@ -82,6 +82,77 @@ def _nvidia():
     return False, ''
 
 
+_ACCEL = None
+SOFTWARE_ADAPTERS = ('microsoft basic display', 'microsoft basic render', 'remote display', 'hyper-v', 'parsec', 'citrix',
+                     'vmware svga', 'virtualbox', 'llvmpipe', 'meta virtual monitor', 'idd')
+
+
+def display_adapters():
+    """The names of this PC's display adapters (Windows: EnumDisplayDevices, no subprocess; elsewhere [])."""
+    if host_platform.system() != 'Windows':
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class DISPLAY_DEVICEW(ctypes.Structure):
+        _fields_ = [('cb', wintypes.DWORD), ('DeviceName', wintypes.WCHAR * 32), ('DeviceString', wintypes.WCHAR * 128),
+                    ('StateFlags', wintypes.DWORD), ('DeviceID', wintypes.WCHAR * 128), ('DeviceKey', wintypes.WCHAR * 128)]
+    names, i = [], 0
+    try:
+        while i < 32:
+            d = DISPLAY_DEVICEW()
+            d.cb = ctypes.sizeof(d)
+            if not ctypes.windll.user32.EnumDisplayDevicesW(None, i, ctypes.byref(d), 0):
+                break
+            if d.DeviceString and d.DeviceString not in names:
+                names.append(d.DeviceString)
+            i += 1
+    except (OSError, AttributeError):
+        pass
+    return names
+
+
+def nvidia_driver():
+    """(card name, driver version as a float like 581.57) from nvidia-smi, or ('', 0.0) without an NVIDIA card. No torch import."""
+    binary = shutil.which('nvidia-smi')
+    if not binary and host_platform.system() == 'Windows':
+        guess = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'nvidia-smi.exe')
+        binary = guess if os.path.isfile(guess) else None
+    if not binary:
+        return '', 0.0
+    try:
+        kw = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {}
+        r = subprocess.run([binary, '--query-gpu=name,driver_version', '--format=csv,noheader'], capture_output=True, text=True,
+                           timeout=4, check=False, **kw)
+        if r.returncode == 0 and r.stdout.strip():
+            name, _, ver = r.stdout.splitlines()[0].rpartition(',')
+            try:
+                major, _, minor = ver.strip().partition('.')
+                return name.strip(), float('%s.%s' % (int(major), minor or 0))
+            except ValueError:
+                return name.strip(), 0.0
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return '', 0.0
+
+
+def accel():
+    """'metal' | 'cuda' | 'gpu' (another real graphics card: llama.cpp's Vulkan build) | 'cpu' (none: OpenVINO on the processor)."""
+    global _ACCEL
+    if _ACCEL is None:
+        system = host_platform.system()
+        if system == 'Darwin':
+            _ACCEL = 'metal' if host_platform.machine().lower() in ('arm64', 'aarch64') else 'cpu'
+        elif nvidia_driver()[0]:
+            _ACCEL = 'cuda'
+        elif system == 'Windows':
+            real = [n for n in display_adapters() if not any(k in n.lower() for k in SOFTWARE_ADAPTERS)]
+            _ACCEL = 'gpu' if real else 'cpu'
+        else:
+            _ACCEL = 'gpu' if os.path.exists('/dev/dri/renderD128') else 'cpu'
+    return _ACCEL
+
+
 def _available(module):
     try:
         return importlib.util.find_spec(module) is not None
@@ -116,8 +187,9 @@ def detect():
                 mps = False
             gpu_name, gpu_kind = ('Apple GPU', 'mps') if mps else ('CPU only', 'cpu')
         else:
-            gpu_name = 'AMD/Intel or integrated GPU' if arch else 'CPU only'
-            gpu_kind = 'other' if gpu_name != 'CPU only' else 'cpu'
+            gpu_kind = 'other' if accel() == 'gpu' else 'cpu'
+            real = [n for n in display_adapters() if not any(k in n.lower() for k in SOFTWARE_ADAPTERS)]
+            gpu_name = (real[0] if real else 'AMD/Intel or integrated GPU') if gpu_kind == 'other' else 'CPU only'
 
     # What this computer can hold: its memory minus the system and the voice model. Free memory *right now* is not part
     # of it (it dips while the voice loads and never says what the machine can do); loaders check that themselves.
@@ -145,6 +217,8 @@ def detect():
             os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
                          'runtime', 'llama.cpp', 'build', 'bin'),
         ) for name in ('llama-server', 'llama-server.exe')),
+        'openvino': _available('openvino_genai'),
+        'rapidmlx': apple_silicon and bool(shutil.which('rapid-mlx') or _available('rapid_mlx')),
         'transformers': _available('transformers') and _available('torch'),
         'openai_compat': _available('requests'),
         'anthropic': _available('requests'),
@@ -169,6 +243,8 @@ def summary(info=None):
         viable.append('MLX')
     if info['backends']['lowbit']:
         viable.append('Bonsai Low-bit')
+    if info['backends'].get('openvino'):
+        viable.append('OpenVINO')
     if info['backends']['llamacpp_python'] or info['backends']['llamacpp_server']:
         viable.append('llama.cpp')
     if info['backends']['transformers']:

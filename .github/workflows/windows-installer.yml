@@ -1,15 +1,23 @@
 name: windows-installer
-# Builds AngelEngine-windows-x64-Setup.exe and tests it on a second, clean Windows machine: install, first-run download of everything,
-# one message with her written reply, subtitle and voice, start from the shortcut's program, uninstall.
+# Builds the two Windows versions, AngelEngine-windows-x64-CPU-Setup.exe (OpenVINO GenAI brain on the processor; llama.cpp Vulkan on a
+# PC with a graphics card) and AngelEngine-windows-x64-GPU-Setup.exe (adds llama.cpp CUDA for the brain and, on first run, CUDA torch for
+# her voice, on an NVIDIA card), and tests each on a second, clean Windows machine: install, first-run download of everything, one
+# message with her written reply, subtitle and voice, a lecture, start from the shortcut's program, uninstall. Hosted machines have no
+# graphics card, so the GPU version is tested on its fallback path (processor) there.
 # It publishes nothing: the installer is attached to the run and put on a release by hand. (The macOS .dmg is built on a Mac with
 # tools/build_portable.py --target macos-arm64 --dmg.)
 on:
   workflow_dispatch:
     inputs:
       from_run:
-        description: 'Test the installer of this earlier run (its id) instead of building again, with this commit''s engine/ copied over it'
+        description: 'Test the installers of this earlier run (its id) instead of building again, with this commit''s engine/ copied over them'
         type: string
         default: ''
+      variants:
+        description: 'Which versions: cpu, gpu or both'
+        type: choice
+        options: [both, cpu, gpu]
+        default: both
 
 permissions:
   contents: read
@@ -19,6 +27,10 @@ jobs:
   build:
     if: ${{ !inputs.from_run }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants == 'both' && '["cpu","gpu"]' || format('["{0}"]', inputs.variants)) }}
     env:
       PYTHONUTF8: '1'
     steps:
@@ -30,24 +42,25 @@ jobs:
         run: python tools/publish_scan.py
       - uses: ilammy/msvc-dev-cmd@v1       # puts MSVC's cl on PATH: AngelEngine.exe is compiled from tools/build_portable.py's launcher
       - name: Build the program folder
-        run: python tools/build_portable.py --target windows-x64 --out dist
+        run: python tools/build_portable.py --target windows-x64 --variant ${{ matrix.variant }} --out dist
       - name: Installer
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist/windows-x64/Angel Engine/AngelEngine.exe")) { throw "AngelEngine.exe was not compiled" }
+          $V = '${{ matrix.variant }}'.ToUpper(); $dir = "dist/windows-x64-${{ matrix.variant }}/Angel Engine"
+          if (-not (Test-Path "$dir/AngelEngine.exe")) { throw "AngelEngine.exe was not compiled" }
           python -m pip install pillow==11.3.0
           python -c "from PIL import Image; Image.open('assets/brand/icon_256.png').convert('RGBA').save('angel.ico', sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)], bitmap_format='bmp')"
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
           $version = python -c "import sys; sys.path.insert(0, '.'); from engine.version import VERSION; print(VERSION)"
-          & $iscc /Qp "/DVersion=$version" "/DSource=$PWD\dist\windows-x64\Angel Engine" "/DIcon=$PWD\angel.ico" "/O$PWD" tools\installer_windows.iss
+          & $iscc /Qp "/DVersion=$version" "/DVariant=$V" "/DSource=$PWD\$dir" "/DIcon=$PWD\angel.ico" "/O$PWD" tools\installer_windows.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-Item AngelEngine-windows-x64-Setup.exe | Format-List Name, Length
-          (Get-FileHash AngelEngine-windows-x64-Setup.exe -Algorithm SHA256).Hash
+          Get-Item "AngelEngine-windows-x64-$V-Setup.exe" | Format-List Name, Length
+          (Get-FileHash "AngelEngine-windows-x64-$V-Setup.exe" -Algorithm SHA256).Hash
       - uses: actions/upload-artifact@v4
         with:
-          name: AngelEngine-windows-x64-Setup
-          path: AngelEngine-windows-x64-Setup.exe
+          name: AngelEngine-windows-x64-${{ matrix.variant }}-Setup
+          path: AngelEngine-windows-x64-*-Setup.exe
           compression-level: 0
           if-no-files-found: error
 
@@ -55,7 +68,11 @@ jobs:
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.from_run) }}
     runs-on: windows-latest                # a different machine from the one that built it
-    timeout-minutes: 90
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants == 'both' && '["cpu","gpu"]' || format('["{0}"]', inputs.variants)) }}
     env:
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -63,7 +80,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: AngelEngine-windows-x64-Setup
+          name: AngelEngine-windows-x64-${{ matrix.variant }}-Setup
           run-id: ${{ inputs.from_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Install
@@ -71,11 +88,15 @@ jobs:
         run: |
           Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory, NumberOfLogicalProcessors
           Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, Free
-          $p = Start-Process .\AngelEngine-windows-x64-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          $setup = Get-ChildItem AngelEngine-windows-x64-*-Setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "setup exited with $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
           foreach ($f in 'AngelEngine.exe','python\python.exe','app\run.py','app\runtime\llama.cpp\llama-server.exe','app\engine\voice\data\readings.db') {
             if (-not (Test-Path "$app\$f")) { throw "$f was not installed" } }
+          if ('${{ matrix.variant }}' -eq 'gpu' -and -not (Test-Path "$app\app\runtime\llama.cpp-cuda\llama-server.exe")) { throw "the GPU version has no CUDA llama.cpp" }
+          & "$app\python\python.exe" -c "import openvino_genai; print('OpenVINO GenAI', openvino_genai.__version__)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Angel Engine\Angel Engine.lnk")) { throw "no Start menu shortcut" }
           & "$app\python\python.exe" tools\smoke_imports.py numpy PIL pyglet arcade torch transformers requests sentencepiece tkinter
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -101,6 +122,15 @@ jobs:
           New-Item -ItemType Directory -Force $env:ANGEL_HOME | Out-Null
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
           & "$app\python\python.exe" tools\installed_test.py --app "$app\app" --shots "$PWD\shots" --minutes 40
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Lecture mode (a long explanation spoken while she writes)
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" tools\installed_test.py --app "$app\app" --shots "$PWD\shots" --minutes 30 --lecture
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Start it the way a user does
         shell: pwsh
@@ -133,6 +163,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-screenshots
+          name: test-screenshots-${{ matrix.variant }}
           path: shots
           if-no-files-found: ignore

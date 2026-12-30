@@ -62,7 +62,11 @@ def _opener():
 
 
 def _hash_file(path, algo):
-    h = hashlib.new(algo)
+    """algo 'gitsha1': git's blob id (sha1 of "blob <size>\\0" + the bytes), which Hugging Face gives for its small, non-LFS files."""
+    if algo == 'gitsha1':
+        h = hashlib.sha1(b'blob %d\0' % os.path.getsize(path))
+    else:
+        h = hashlib.new(algo)
     with open(path, 'rb') as f:
         for chunk in iter(lambda: f.read(1 << 20), b''):
             h.update(chunk)

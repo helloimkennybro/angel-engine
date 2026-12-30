@@ -37,24 +37,52 @@ class LlamaCppBackend(Backend):
         except Exception as exc:
             raise BackendError(f'llama-cpp-python could not load this GGUF: {exc}') from exc
 
-    def _server_binary(self):
-        root = self.server_dir or os.path.abspath(
-            os.path.join(os.path.dirname(__file__), '..', '..', 'runtime', 'llama.cpp'))
+    def _server_binaries(self):
+        """llama-server programs to try, best first: the CUDA build (the GPU version, on an NVIDIA card), then the Vulkan one (any
+        graphics card, and the processor)."""
+        base = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'runtime'))
+        roots = [self.server_dir] if self.server_dir else []
+        try:
+            from .platform import accel
+            if accel() == 'cuda':
+                roots.append(os.path.join(base, 'llama.cpp-cuda'))
+        except Exception:
+            pass
+        roots.append(os.path.join(base, 'llama.cpp'))
         names = ('llama-server.exe', 'llama-server') if os.name == 'nt' else ('llama-server',)
-        candidates = [os.path.join(root, name) for name in names]
-        candidates += [os.path.join(root, 'build', 'bin', name) for name in names]
-        return next((p for p in candidates if os.path.isfile(p)), None)
+        found = []
+        for root in roots:
+            for p in [os.path.join(root, n) for n in names] + [os.path.join(root, 'build', 'bin', n) for n in names]:
+                if os.path.isfile(p) and p not in found:
+                    found.append(p)
+                    break
+        return found
+
+    def _server_binary(self):
+        found = self._server_binaries()
+        return found[0] if found else None
 
     def _start_server(self):
-        binary = self._server_binary()
-        if not binary:
+        found = self._server_binaries()
+        if not found:
             raise BackendError('llama.cpp is not installed. Add llama-server to Game/runtime/llama.cpp/.')
+        last = None
+        for binary in found:                                 # (a CUDA build that cannot start, e.g. an old driver: the next one)
+            try:
+                return self._start_one(binary)
+            except BackendError as exc:
+                last = exc
+                self.runtime = None
+        raise last
+
+    def _start_one(self, binary):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
         # (no --n-gpu-layers: the server puts on the graphics card what fits there and runs the rest on the processor)
         args = [binary, '--model', self.model_path, '--host', '127.0.0.1', '--port', str(port), '--ctx-size', str(self.context),
-                '--parallel', '1', '--threads', str(max(2, (os.cpu_count() or 4) // 2)), '--jinja', '--reasoning-budget', '0', '--no-webui']
+                '--parallel', '1', '--threads', str(max(2, (os.cpu_count() or 4) // 2)), '--jinja', '--reasoning-budget', '0', '--no-webui',
+                '--cache-reuse', '256']                     # (her prompt and the earlier turns are not read in again: only what is new)
         if os.name == 'nt':
             kwargs = {'creationflags': getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0) | getattr(subprocess, 'CREATE_NO_WINDOW', 0)}
         else:
@@ -69,6 +97,7 @@ class LlamaCppBackend(Backend):
             try:                                             # /health answers 503 while the model is still being read
                 urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=2).close()
                 self.loaded = True
+                self.runtime = os.path.basename(os.path.dirname(binary))
                 return self.status
             except OSError:
                 time.sleep(0.2)
@@ -96,6 +125,15 @@ class LlamaCppBackend(Backend):
             return
         raise BackendError('llama.cpp is not loaded.')
 
+    def prime(self, messages):
+        """Read her fixed prompt in at load (one token is generated and dropped): llama-server keeps it in its slot, so the first reply
+        only reads what is new (cache_prompt), like the Mac's primed KV cache."""
+        if not self.loaded:
+            return False
+        for _piece in self.stream_chat(messages, {'max_tokens': 1, 'temperature': 0.0}):
+            pass
+        return True
+
     def unload(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
@@ -111,5 +149,6 @@ class LlamaCppBackend(Backend):
     @property
     def status(self):
         return {'loaded': self.loaded, 'error': self.error,
-                'runtime': 'llama.cpp server' if self.proc else 'llama-cpp-python'}
+                'runtime': ('llama.cpp server (%s)' % ('CUDA' if getattr(self, 'runtime', '') == 'llama.cpp-cuda' else 'Vulkan/CPU'))
+                if self.proc else 'llama-cpp-python'}
 

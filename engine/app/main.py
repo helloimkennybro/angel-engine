@@ -530,13 +530,8 @@ class Viewer(arcade.Window):
         self.ctrl = self.model.ctrl
         self.ctrl.audio = self.audio
         self.voice = None
-        if visible and '--no-voice' not in sys.argv and pack.current().cfg.get('voice') and all(
-                os.path.isfile(os.path.join(paths.MODELS, *f)) for f in (('Irodori-TTS-v4.1-Small-MF', 'model.safetensors'),
-                                                                         ('Semantic-DACVAE-Japanese-32dim', 'weights.pth'))):
-            from engine.voice.voice_worker import VoiceService
-            self.voice = VoiceService(self.ctrl)     # loads in its own process; the window doesn't wait
-            self.ctrl.voice = self.voice
-            timeline.mark('voice server spawned')
+        self._voice_allowed = visible and '--no-voice' not in sys.argv
+        self.start_voice()
         self.test_line = 0
         # The Python-heavy parts of loading (imports, model objects, tokenizers) were done before the window (prebuild), so the loader threads
         # that start now only map, warm and read in the prompt in small GPU steps: the opening does not stutter.
@@ -1141,6 +1136,27 @@ class Viewer(arcade.Window):
                                 self.ui.save_chats()
                                 break
         self._dispatch_chat_queue()
+
+    @staticmethod
+    def voice_files():
+        """Her voice checkpoint and its codec, as they are on disk now (the default, or the one picked in setup / Settings)."""
+        from engine.pkgmgr import models
+        return models.voice_model_file(), os.path.join(paths.MODELS, 'Semantic-DACVAE-Japanese-32dim', 'weights.pth')
+
+    def start_voice(self):
+        """Start her voice process if it can run and is not running: at launch, and again when Settings has just installed the voice
+        (no restart). Returns True when a voice process exists afterwards."""
+        if getattr(self, 'voice', None) is not None:
+            return True
+        if not self._voice_allowed or not pack.current().cfg.get('voice') or not all(map(os.path.isfile, self.voice_files())):
+            return False
+        from engine.voice.voice_worker import VoiceService
+        self.voice = VoiceService(self.ctrl)         # loads in its own process; the window doesn't wait
+        self.ctrl.voice = self.voice
+        if hasattr(self, '_lecture_log'):            # (started later than the launch: the hooks the launch sets)
+            self.voice.on_chunk_play = self._on_chunk_play
+        timeline.mark('voice server spawned')
+        return True
 
     def touch_line(self, line):
         """Something she says because she keeps being touched (touch.py): spoken without a thinking pause. It
