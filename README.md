@@ -28,9 +28,14 @@ Where your data lives: `data/` (chats, settings) and `characters/`. `ANGEL_DATA_
 
 ## Credits and licences
 
+Angel Engine's own code is under the MIT licence (`LICENSE`). The licence covers the code only. It does not cover
+the name "Angel Engine" or its logo and icons (`assets/brand/`), which stay all rights reserved, nor anything
+listed below, which keeps its owners' terms.
+
 Yuuka (Blue Archive) belongs to Nexon Games / Yostar; this is a fan project and her files are never redistributed here.
 Camellia (椿) is by shibutani (渋谷芒): free on BOOTH, no streaming, monetization or resale, never mirrored by this project.
 Voice synthesis builds on Irodori-TTS and Semantic-DACVAE (their licences are in `engine/voice/vendor/`); the font is M PLUS Rounded 1c (OFL).
+The apps include an `ffmpeg` program (GPL; licence texts, build details and source links in `docs/third_party/ffmpeg/`).
 
 ---
 

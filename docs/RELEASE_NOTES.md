@@ -83,7 +83,11 @@ Open an issue with: your OS and chip, the steps, and what you saw (a screenshot 
 
 ## Licence
 
-No licence file has been chosen yet, so by default all rights are reserved until one is added. Third-party components keep their own licences
+Angel Engine's own code is under the MIT licence (`LICENSE`). The name "Angel Engine" and its logo and icons are not covered and stay all
+rights reserved. Yuuka belongs to Nexon Games / Yostar and Camellia to shibutani; neither is covered by this licence.
+The apps include an `ffmpeg` program, which the voice uses to read her clips. It is GPL software (version 2 or later on macOS, version 3 on
+Windows): the licence texts, each build's configuration and the source links are in `docs/third_party/ffmpeg/`, and the FFmpeg 7.1 source is
+attached to this release (`ffmpeg-7.1.tar.xz`). Other third-party components keep their own licences
 (Irodori-TTS, Semantic-DACVAE: `engine/voice/vendor/`; speech.cpp on the Mac: MIT; M PLUS Rounded 1c: OFL; IPAdic reading dictionary: `engine/voice/data/`; llama.cpp
 on Windows: MIT). The AI models are downloaded from their authors' pages on Hugging Face and keep their own licences: Irodori-TTS and
 Semantic-DACVAE (MIT), kotoba-whisper, Qwen3 and opus-mt-ja-en (Apache-2.0), LFM2-350M-ENJP-MT (LFM Open License v1.0).

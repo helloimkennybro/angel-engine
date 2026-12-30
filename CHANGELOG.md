@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Licence: Angel Engine's code is now under the MIT licence. The name, logo and icons stay all rights reserved.
+- The `ffmpeg` program inside the apps now comes with its GPL licence texts, build details and source links (`docs/third_party/ffmpeg/`).
+
 ## 1.0.0
 - Her voice on the Mac runs on speech.cpp (C++, Metal): the same Irodori-TTS model, about 3 to 4 times faster per sentence (first sound
   after about 0.5 s in the app instead of about 2 s), and it sounds the same (blind A/B). A Mac install downloads 1.9 GB for her voice
