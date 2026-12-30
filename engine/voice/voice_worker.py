@@ -64,7 +64,13 @@ class VoiceService:
         try:
             from engine.pkgmgr import models
             env['ANGEL_VOICE_MODEL'] = models.voice_model_file()          # (the default voice, or the Hugging Face one the user picked)
-            cuda = models.gpu_runtime_dir()                               # the GPU version on an NVIDIA PC: torch's CUDA build, for this
+            engine = models.voice_engine()                                # speech.cpp, or PyTorch for a picked voice
+            env.setdefault('ANGEL_VOICE_ENGINE', engine)
+            if engine == 'speechcpp':
+                env['ANGEL_VOICE_GGUF'], exe = models.voice_files()
+                if os.path.isfile(exe):
+                    env['ANGEL_SPEECH_EXE'] = exe
+            cuda = models.gpu_runtime_dir() if engine == 'torch' else ''  # the GPU version on an NVIDIA PC: torch's CUDA build, for this
             if cuda:                                                      # process only (the app itself keeps the bundled torch)
                 env['PYTHONPATH'] = cuda + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
         except Exception:

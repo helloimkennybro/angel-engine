@@ -1141,7 +1141,7 @@ class Viewer(arcade.Window):
     def voice_files():
         """Her voice checkpoint and its codec, as they are on disk now (the default, or the one picked in setup / Settings)."""
         from engine.pkgmgr import models
-        return models.voice_model_file(), os.path.join(paths.MODELS, 'Semantic-DACVAE-Japanese-32dim', 'weights.pth')
+        return models.voice_files()                  # (speech.cpp's program and model, or the PyTorch checkpoint and codec)
 
     def start_voice(self):
         """Start her voice process if it can run and is not running: at launch, and again when Settings has just installed the voice

@@ -1,12 +1,12 @@
 # Angel Engine
 
-> **Experimental alpha (v1.0.0-alpha.2), made for fun. Expect bugs.** Builds for macOS (Apple silicon) and Windows are on the
+> **Version 1.0.0, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
 > [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`. A fresh install has **limited characters**
 > (Yuuka's two outfits and Camellia, whom you import yourself from her
 > creator's BOOTH page); more come from the CPM catalog.
 
 **Install:** Mac with Apple silicon, macOS 14+: open `AngelEngine-macos-arm64.dmg` and drag the app to Applications. Windows 10/11: run
-`AngelEngine-windows-x64-Setup.exe`. The first start shows one window that downloads her files, voice, brain and subtitles (about 10 GB).
+`AngelEngine-windows-x64-GPU-Setup.exe` on a PC with an NVIDIA graphics card, else `AngelEngine-windows-x64-CPU-Setup.exe`. The first start shows one window that downloads her files, voice, brain and subtitles (about 10 GB).
 
 An embodied AI character companion for the desktop: an animated, voiced 2D character you chat with, roleplay with and study with.
 The same character talks, remembers, reacts to touch, speaks aloud in a cloned voice and tutors, in one window.

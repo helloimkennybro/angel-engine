@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0
+- Her voice on the Mac runs on speech.cpp (C++, Metal): the same Irodori-TTS model, about 3 to 4 times faster per sentence (first sound
+  after about 0.5 s in the app instead of about 2 s), and it sounds the same (blind A/B). A Mac install downloads 1.9 GB for her voice
+  instead of 3.5 GB. If speech.cpp cannot start, the previous voice takes over.
+- Remove Angel Engine from a Mac in Settings > Advanced: remove the app and keep your files, or remove everything (chats, settings,
+  characters, models). The Windows uninstaller asks the same question.
+- Two Windows versions: CPU (any PC) and GPU (NVIDIA: the brain on CUDA). Her brain on Windows reads her instructions in once and keeps
+  them on disk, so after the first start her first written word comes in about 2 s instead of about a minute on a processor.
+- The first start lets you choose what to install (presets: everything, her voice without the AI, only her) and pick any model from
+  Hugging Face for her voice or her brain. Her voice can be installed later from Settings > Voice & Mic, without a restart.
+- Her voice no longer waits for the read-back check before it plays (the check runs afterwards and is logged).
+
 ## 1.0.0-alpha.2 (experimental)
 - One setup window on the first start downloads everything: her files, her voice, her brain and the subtitle models. Before this a fresh
   install had no voice and no brain. Checked files, pause and resume, a disk space check.

@@ -9,7 +9,7 @@ on:
         type: string
         required: true
       tag:
-        description: 'Tag of the release, e.g. v1.0.0-alpha.2'
+        description: 'Tag of the release, e.g. v1.0.0'
         type: string
         required: true
       sha256:

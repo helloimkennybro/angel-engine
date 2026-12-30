@@ -711,6 +711,8 @@ class AssistantUI(GalleryMixin):
         self.hits, self.hover, self.drag, self.cursor = [], None, None, None
         self.sliders = {}
         self.confirm_until = 0.0
+        self.uninstall_confirm = ('', 0.0)           # (which removal button, until when its second click confirms)
+        self._home_size = None                       # bytes in the user's folder (Remove everything says how much), None = counting
         self.status, self.state, self.info = ('LOADING', 'load'), 'IDLE', {}
         self.card_text, self.card_english, self.card_until, self.card_p, self.pending = '', '', 0.0, 0.0, None
         self._pkg_poll_started = False
@@ -1940,7 +1942,7 @@ class AssistantUI(GalleryMixin):
                 ('toggle', 'skip_intro', 'Skip the opening', 'Start straight in her idle, no cutscene.'),
                 ('slider', 'card_speed', 'Speech card typing', 'How fast her line types in on the card.'),
                 ('slider', 'card_stay', 'Speech card stays', 'How long the card stays after she speaks.'),
-                ('slider', 'zoom_max', 'Zoom limit', 'How far scrolling zooms in.')],
+                ('slider', 'zoom_max', 'Zoom limit', 'How far scrolling zooms in.')] + self._uninstall_rows(),
             'Manual': [
                 ('info', 'm1', 'Headpat', '', 'Drag over her head'),
                 ('info', 'm2', 'Poke', '', 'Click her head or chest'),
@@ -1961,6 +1963,49 @@ class AssistantUI(GalleryMixin):
                 ('button', 'studio', 'Studio', 'Edit touch areas, reactions, clips and numbers.',
                  'Open Studio', False)],
         }[self.section]
+
+    def _uninstall_rows(self):
+        """Settings > Advanced on a Mac: remove the app (keep the user's folder) or everything (engine/app/uninstall.py). Windows has its
+        uninstaller, which asks the same."""
+        if sys.platform != 'darwin':
+            return []
+        from engine.app import uninstall
+        why = uninstall.available()
+        if why:
+            return [('info', 'uninstall', 'Remove Angel Engine', why, 'Installed app only')]
+        if self._home_size is None:
+            self._home_size = -1
+
+            def count():
+                self._home_size = uninstall.size_of(os.environ['ANGEL_HOME'])
+            threading.Thread(target=count, name='home-size', daemon=True).start()
+        size = '' if self._home_size is None or self._home_size < 0 else ' (%.1f GB)' % (self._home_size / 1e9)
+        key, until = self.uninstall_confirm
+        armed = time.perf_counter() < until
+        return [
+            ('button', 'uninstall_keep', 'Remove the app', 'Deletes Angel Engine; keeps your chats, settings, characters and models.',
+             'Confirm?' if armed and key == 'uninstall_keep' else 'Remove app', True),
+            ('button', 'uninstall_all', 'Remove everything', 'Deletes Angel Engine and all its files%s: chats, settings, characters, models.' % size,
+             'Confirm?' if armed and key == 'uninstall_all' else 'Delete all', True)]
+
+    def _uninstall(self, key):
+        """Second click within 3 s: start the remover and quit (the remover waits for the app to end, then deletes)."""
+        armed, until = self.uninstall_confirm
+        if armed != key or time.perf_counter() >= until:
+            self.uninstall_confirm = (key, time.perf_counter() + 3.0)
+            self.toast('Click again to confirm.')
+            return
+        self.uninstall_confirm = ('', 0.0)
+        from engine.app import uninstall
+        try:
+            uninstall.start(keep_data=key == 'uninstall_keep')
+        except Exception as err:
+            import logging
+            logging.getLogger(__name__).exception('removing Angel Engine failed')
+            self.toast('Could not remove it: %s' % err)
+            return
+        self.toast('Removing Angel Engine...')
+        pyglet.clock.schedule_once(lambda _dt: self.win.close(), 0.6)
 
     def _model_settings(self, L, x0, x1, top, bottom, p):
         manager = getattr(self.win, 'llm', None)
@@ -2505,6 +2550,8 @@ class AssistantUI(GalleryMixin):
             mode = modes[(modes.index(current) + 1) % len(modes)]
             self.set('subtitles', mode)
             self.toast('Subtitles: ' + mode)
+        elif name in ('btn:uninstall_keep', 'btn:uninstall_all'):
+            self._uninstall(name[4:])
         elif name == 'btn:clear':
             if time.perf_counter() < self.confirm_until:
                 self.convs, self.cur, self.confirm_until = [], None, 0.0

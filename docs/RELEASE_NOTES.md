@@ -1,7 +1,7 @@
-# Angel Engine 1.0.0-alpha.2 (experimental)
+# Angel Engine 1.0.0
 
-> **This is an experimental alpha, made for fun. Expect bugs, rough edges and things that change or break between releases.**
-> Back up anything you care about (your chats and settings live in the Angel Engine folder, see below).
+> **A fan project, made for fun.** It still has rough edges (see Known problems). Your chats and settings live in the Angel Engine folder,
+> see below.
 
 Angel Engine is a desktop companion: an animated, voiced 2D character you chat with, with a local brain, a cloned Japanese voice,
 touch reactions (head pats), English subtitles, a lecture mode and editors for rigs, animations, touch areas and the voice.
@@ -11,7 +11,11 @@ touch reactions (head pats), English subtitles, a lecture mode and editors for r
 | File | For |
 |---|---|
 | `AngelEngine-macos-arm64.dmg` | Mac with Apple silicon (M1 or newer), macOS 14+. Open it and drag Angel Engine to Applications. The app is not notarized, see "First start on a Mac" below. |
-| `AngelEngine-windows-x64-Setup.exe` | Windows 10/11, 64-bit. Run it: no administrator rights needed, it adds a Start menu shortcut and an uninstaller. SmartScreen will warn (unsigned): More info > Run anyway. |
+| `AngelEngine-windows-x64-GPU-Setup.exe` | Windows 10/11, 64-bit, with an NVIDIA graphics card: her brain runs on the card (CUDA). |
+| `AngelEngine-windows-x64-CPU-Setup.exe` | Windows 10/11, 64-bit, any PC (her brain on another graphics card through Vulkan, else on the processor). |
+
+The Windows installers need no administrator rights and add a Start menu shortcut and an uninstaller. SmartScreen will warn (unsigned):
+More info > Run anyway.
 
 **The first start sets everything up.** One window lists what your computer still needs (her files, her voice, her brain, the subtitles: about
 10 GB) and downloads it with one click. Every file is checked, and a stopped download goes on where it was. You need about 12 GB of free disk
@@ -19,6 +23,10 @@ space and a decent connection. You can also start with her alone and get the res
 
 Your characters, models, settings and chats live in `~/Library/Application Support/Angel Engine` (macOS) or
 `%LOCALAPPDATA%\Angel Engine` (Windows), never inside the program, so you can replace the app freely.
+
+**Removing it.** Mac: Settings > Advanced > **Remove the app** (keeps your chats, settings, characters and models, so installing again
+finds them) or **Remove everything** (deletes those too). Windows: uninstall it from Settings > Apps or the Start menu; the uninstaller asks
+whether to delete your files as well.
 
 **First start on a Mac:** macOS blocks apps that are not notarized. Try to open Angel Engine once, then go to System Settings > Privacy &
 Security, scroll down and click **Open Anyway**. On macOS 14 and older, right-click > Open also works.
@@ -41,15 +49,16 @@ lines). On first launch the setup window asks before it fetches a character's fi
 **Platform**
 * The Windows version is built and tested on GitHub's Windows machines only, which have no graphics card. It has **not been tried on a real
   Windows PC** yet.
-* On Windows the voice runs on the processor, so she takes much longer to answer aloud than on a Mac. On the 4-core test machine without a
-  graphics card one short reply took two to three and a half minutes from message to the end of her voice.
+* On a Windows PC without an NVIDIA graphics card her voice runs on the processor and is slow: on GitHub's 2-core test machine one
+  second of speech took about 1.8 s to make, so her first sound came about 11 s after her reply. Lecture mode has gaps there.
 * On computers with few processor cores or no NVIDIA graphics card, Eco mode turns itself on (plainer panels, less work): Settings > Advanced.
 * The macOS app is ad-hoc signed only. Intel Macs are not built.
 
 **Speed and memory**
 * On a 16 GB Mac the brain (about 4.4 GB), the voice and its read-back checker (about 1.2 GB) leave little room: expect swapping if you run
   other heavy apps. On 8 GB machines turn on Eco mode (Settings > Advanced; it is on automatically for low-memory machines).
-* After you send a message the first sound takes roughly 2 to 5 seconds on an Apple-silicon Mac, longer for the first message after launch.
+* On an Apple-silicon Mac her voice starts about 0.5 s after a sentence of her reply is written (speech.cpp on Metal). The first time each
+  emotion is used after a fresh install, its voice clips are prepared first (a few seconds, once; the rest are prepared in the background).
 * A few short frame hitches (about 0.1 s) happen when the subtitle translator loads, shortly after launch.
 
 **Brain and voice**
@@ -71,6 +80,6 @@ Open an issue with: your OS and chip, the steps, and what you saw (a screenshot 
 ## Licence
 
 No licence file has been chosen yet, so by default all rights are reserved until one is added. Third-party components keep their own licences
-(Irodori-TTS, Semantic-DACVAE: `engine/voice/vendor/`; M PLUS Rounded 1c: OFL; IPAdic reading dictionary: `engine/voice/data/`; llama.cpp
+(Irodori-TTS, Semantic-DACVAE: `engine/voice/vendor/`; speech.cpp on the Mac: MIT; M PLUS Rounded 1c: OFL; IPAdic reading dictionary: `engine/voice/data/`; llama.cpp
 on Windows: MIT). The AI models are downloaded from their authors' pages on Hugging Face and keep their own licences: Irodori-TTS and
 Semantic-DACVAE (MIT), kotoba-whisper, Qwen3 and opus-mt-ja-en (Apache-2.0), LFM2-350M-ENJP-MT (LFM Open License v1.0).

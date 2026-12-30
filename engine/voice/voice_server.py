@@ -224,7 +224,24 @@ def main():
     warnings.filterwarnings('ignore', message='.*istft.*')
     from emotion import EmotionVoice
     from runtime import audio_io
-    from tts_engine import TTSEngine
+
+    def make_engine():
+        """speech.cpp when its program and model are installed (tts/speechcpp_engine.py: the same model, ~3-4x faster
+        per sentence on the Mac, the blind A/B indistinguishable), else the PyTorch runtime; ANGEL_VOICE_ENGINE=torch or
+        =speechcpp picks one. If speech.cpp fails to start, the PyTorch runtime takes over and the reason is logged."""
+        want = os.environ.get('ANGEL_VOICE_ENGINE', 'auto').lower()
+        if want != 'torch':
+            import speechcpp_engine
+            if speechcpp_engine.available():
+                try:
+                    return speechcpp_engine.SpeechCppEngine()
+                except Exception:
+                    log.exception('speech.cpp did not start: using the PyTorch voice instead')
+            elif want == 'speechcpp':
+                log.warning('ANGEL_VOICE_ENGINE=speechcpp but %s or %s is missing: using the PyTorch voice',
+                            speechcpp_engine.EXE, speechcpp_engine.GGUF)
+        from tts_engine import TTSEngine
+        return TTSEngine()
 
     os.makedirs(OUT_DIR, exist_ok=True)
     requests, cancelled = queue.Queue(), set()
@@ -273,7 +290,7 @@ def main():
             patience[0] -= 0.1
         timeline.mark('calm end (%s, waited %.2f s)' % (label, time.perf_counter() - waited))
 
-    engine = TTSEngine()
+    engine = make_engine()
     voice = EmotionVoice(engine)
     timeline.mark('voice engine loaded (%.2f s)' % engine.load_seconds)
     # ASR is only needed for transcripts and audits; defer its large model load until then.
@@ -324,6 +341,16 @@ def main():
     send({'op': 'ready', 'device': engine.device, 'load_s': round(engine.load_seconds, 2),
           'warm_s': round(ready_at - t, 2)})
     timeline.mark('voice ready sent (warm %.2f s)' % (ready_at - t))
+    if hasattr(engine, 'prepare'):                   # speech.cpp: her other clips encoded once, in the background, at the
+        def prepare():                               # lowest priority, one at a time, never while she speaks or is busy
+            clips = [voice._path(b) for b in voice.base]
+            for name in sorted(voice.presets):
+                clips += [voice._path(voice._name(r)) for r in voice.presets[name].get('refs', [])]
+            clips = list(dict.fromkeys(c for c in clips if os.path.exists(c)))
+            n = engine.prepare(clips, idle=lambda: time.perf_counter() >= quiet_until[0] and requests.empty())
+            if n:
+                timeline.mark('voice: %d clips prepared in the background' % n)
+        threading.Thread(target=prepare, name='voice-prepare', daemon=True).start()
     os.makedirs(AUDIT_DIR, exist_ok=True)
     try:
         from engine import eco
@@ -552,8 +579,8 @@ def _release_memory():
     try:
         import gc
         gc.collect()
-        import torch
-        if hasattr(torch, 'mps') and torch.backends.mps.is_available():
+        torch = sys.modules.get('torch')              # (not loaded at all with speech.cpp unless the checker is)
+        if torch is not None and hasattr(torch, 'mps') and torch.backends.mps.is_available():
             torch.mps.empty_cache()
     except Exception:
         pass

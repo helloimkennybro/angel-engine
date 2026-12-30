@@ -2,6 +2,27 @@
  "version": 1,
  "packs": [
   {
+   "id": "voice-gguf",
+   "part": "voice",
+   "label": "Her voice",
+   "root": "engine",
+   "folder": "Irodori-TTS-v4.1-Small-MF-GGUF",
+   "page": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF",
+   "license": "MIT",
+   "platforms": [
+    "macos-arm64"
+   ],
+   "files": [
+    {
+     "path": "Irodori-TTS-866M-MF-v4.1-F16.gguf",
+     "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-F16.gguf",
+     "size": 1920321792,
+     "sha256": "e237dc3eefe469b8bba87872beacf12fb7fe00dbdf85767edca8ec04ab910d13"
+    }
+   ],
+   "engine": "speechcpp"
+  },
+  {
    "id": "voice",
    "part": "voice",
    "label": "Her voice",
@@ -39,7 +60,8 @@
      "size": 10535,
      "sha256": "a0ce54c3fb6b19a3af8f41d38e127162c04ae4217d036c16774bb749dd2a20bb"
     }
-   ]
+   ],
+   "engine": "torch"
   },
   {
    "id": "voice-codec",
@@ -67,7 +89,8 @@
      "size": 5298,
      "sha256": "f33c7a2afcce463b47cf62fa651633b52d30018b4ebe11351930dffcf5683a7a"
     }
-   ]
+   ],
+   "engine": "torch"
   },
   {
    "id": "voice-check",
@@ -482,6 +505,28 @@
    ]
   },
   {
+   "id": "voice-speech",
+   "part": "voice",
+   "label": "Her voice (speech.cpp)",
+   "root": "engine",
+   "folder": "speech.cpp-0.20.3",
+   "page": "https://github.com/nyosegawa/speech.cpp",
+   "license": "MIT",
+   "platforms": [
+    "macos-arm64"
+   ],
+   "engine": "speechcpp",
+   "unpack": "bin",
+   "files": [
+    {
+     "path": "speech-0.20.3-macos-arm64-metal.zip",
+     "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.3/speech-0.20.3-macos-arm64-metal.zip",
+     "size": 7305581,
+     "sha256": "5e572f8b8fa0c000ada1bebea43a8afb4155fc99d570368375d26d4fe4d8ed22"
+    }
+   ]
+  },
+  {
    "id": "gpu-voice",
    "part": "gpu",
    "label": "Her voice on the graphics card (CUDA)",
@@ -501,6 +546,7 @@
     0
    ],
    "unpack": "torch-cuda",
+   "engine": "torch",
    "files": [
     {
      "path": "torch-2.12.1+cu130-cp312-cp312-win_amd64.whl",
@@ -530,6 +576,7 @@
     580
    ],
    "unpack": "torch-cuda",
+   "engine": "torch",
    "files": [
     {
      "path": "torch-2.12.1+cu126-cp312-cp312-win_amd64.whl",

@@ -1,8 +1,9 @@
 name: windows-installer
-# Builds the two Windows versions, AngelEngine-windows-x64-CPU-Setup.exe (OpenVINO GenAI brain on the processor; llama.cpp Vulkan on a
-# PC with a graphics card) and AngelEngine-windows-x64-GPU-Setup.exe (adds llama.cpp CUDA for the brain and, on first run, CUDA torch for
+# Builds the two Windows versions, AngelEngine-windows-x64-CPU-Setup.exe (llama.cpp brain: Vulkan on a PC with a graphics card, else
+# the processor) and AngelEngine-windows-x64-GPU-Setup.exe (adds llama.cpp CUDA for the brain and, on first run, CUDA torch for
 # her voice, on an NVIDIA card), and tests each on a second, clean Windows machine: install, first-run download of everything, one
-# message with her written reply, subtitle and voice, a lecture, start from the shortcut's program, uninstall. Hosted machines have no
+# message with her written reply, subtitle and voice, a lecture, start from the shortcut's program, uninstall keeping the user's files,
+# then install again and uninstall deleting everything. Hosted machines have no
 # graphics card, so the GPU version is tested on its fallback path (processor) there.
 # It publishes nothing: the installer is attached to the run and put on a release by hand. (The macOS .dmg is built on a Mac with
 # tools/build_portable.py --target macos-arm64 --dmg.)
@@ -160,6 +161,18 @@ jobs:
           if ((Test-Path "$app\python") -or (Test-Path "$app\app") -or (Test-Path "$app\AngelEngine.exe")) { throw "the uninstaller left the program behind" }
           if (-not (Test-Path "$env:LOCALAPPDATA\Angel Engine\characters\yuuka\character.json")) { throw "the uninstaller removed the user's files" }
           "uninstall ok"
+      - name: Install again, then uninstall choosing to delete everything (the program and the user's files go)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem AngelEngine-windows-x64-*-Setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DeleteUserFiles=yes' -Wait
+          for ($i = 0; $i -lt 60 -and ((Test-Path "$app\python") -or (Test-Path "$env:LOCALAPPDATA\Angel Engine")); $i++) { Start-Sleep 2 }
+          if (Test-Path "$app\python") { throw "the uninstaller left the program behind" }
+          if (Test-Path "$env:LOCALAPPDATA\Angel Engine") { throw "delete everything left the user's files" }
+          "delete everything ok"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -29,12 +29,29 @@ TORCH_CUDA = [('gpu-voice', 'https://download.pytorch.org/whl/cu130/torch-2.12.1
               ('gpu-voice-cu126', 'https://download.pytorch.org/whl/cu126/torch-2.12.1%2Bcu126-cp312-cp312-win_amd64.whl',
                '71ee0eca3bde3a4067dfbc28c705b914d0773edd29ac4a634ad5e7a07f336aa1', 2620768231, [528, 580])]
 
+# Her voice runs on speech.cpp (nyosegawa/speech.cpp, MIT, C++ on ggml: Metal, Vulkan or the processor): the same Irodori-TTS
+# v4.1-Small-MF with its codec in one GGUF. Measured on the M5 Air (2026-12-30): 0.53-0.93 s a sentence against 1.8-2.3 s for PyTorch,
+# blind A/B indistinguishable to the user. The PyTorch files ('engine': 'torch') are downloaded only for a voice the user picks from
+# Hugging Face, which speech.cpp cannot read.
+SPEECH_CPP = 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.3/'
+SPEECH_BUILDS = [(MAC, 'speech-0.20.3-macos-arm64-metal.zip', '5e572f8b8fa0c000ada1bebea43a8afb4155fc99d570368375d26d4fe4d8ed22', 7305581),
+                 (WIN, 'speech-0.20.3-windows-x64-vulkan.zip', 'e4e7c6d9d8e4d136f0dd5227088a5bcbe2f360810c33c42697c047a409d72089', 21526457),
+                 (LINUX, 'speech-0.20.3-linux-x64-vulkan.zip', '92a9fc634d4c8f45828c72e543c120dea6a6f520e882c7c68c8a7a719da95ba1', 34092484)]
+# Only the Mac for now: on a Windows processor (bench-voice, 2026-12-30, run 52766827891, AMD EPYC 2 cores / 4 threads, 8 sentences)
+# speech.cpp took 6.7-9.5 s per second of speech against PyTorch's 1.8 s (its CPU kernels are not tuned for this model), and Vulkan
+# on a real graphics card is not measured yet. The Windows and Linux builds stay listed here for when they are.
+SPEECH_SYSTEMS = [MAC]
+TORCH_VOICE = {'engine': 'torch'}
+
 # (id, part, label, root, folder, repo, revision, files, platforms, licence, (min GB of memory, max GB) or None[, extra keys])
 PACKS = [
+    ('voice-gguf', 'voice', 'Her voice', 'engine', 'Irodori-TTS-v4.1-Small-MF-GGUF', 'sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF',
+     '9db7da1bec3d1069ef8e29732e0497be60c7b047', ['Irodori-TTS-866M-MF-v4.1-F16.gguf'], SPEECH_SYSTEMS, 'MIT', None, {'engine': 'speechcpp'}),
     ('voice', 'voice', 'Her voice', 'engine', 'Irodori-TTS-v4.1-Small-MF', 'Aratako/Irodori-TTS-v4.1-Small-MF',
-     'ccc78f5d480b6e51b69b2d5042a14c4da04fea6e', ['model.safetensors', 'tokenizer/tokenizer.json', 'tokenizer/tokenizer_config.json', 'README.md'], ALL, 'MIT', None),
+     'ccc78f5d480b6e51b69b2d5042a14c4da04fea6e', ['model.safetensors', 'tokenizer/tokenizer.json', 'tokenizer/tokenizer_config.json', 'README.md'], ALL, 'MIT', None,
+     TORCH_VOICE),
     ('voice-codec', 'voice', 'Her voice', 'engine', 'Semantic-DACVAE-Japanese-32dim', 'Aratako/Semantic-DACVAE-Japanese-32dim',
-     '2ad9673b0a5e8c81a387e50fe5a83b5d9af97444', ['weights.pth', 'README.md'], ALL, 'MIT', None),
+     '2ad9673b0a5e8c81a387e50fe5a83b5d9af97444', ['weights.pth', 'README.md'], ALL, 'MIT', None, TORCH_VOICE),
     ('voice-check', 'voice', 'Her voice', 'engine', 'asr/kotoba-whisper-v2.0', 'kotoba-tech/kotoba-whisper-v2.0',
      '7eb575277d18909a4af8a24e3ae8cce2e99794ae',
      ['model.safetensors', 'added_tokens.json', 'config.json', 'generation_config.json', 'merges.txt', 'normalizer.json', 'preprocessor_config.json',
@@ -62,11 +79,19 @@ def get(url):
         return r.read()
 
 
+def speech_cpp():
+    """The voice program, one build per system, from speech.cpp's own release page (sha256 from its SHA256SUMS)."""
+    return [{'id': 'voice-speech', 'part': 'voice', 'label': 'Her voice (speech.cpp)', 'root': 'engine', 'folder': 'speech.cpp-0.20.3',
+             'page': 'https://github.com/nyosegawa/speech.cpp', 'license': 'MIT', 'platforms': [system], 'engine': 'speechcpp',
+             'unpack': 'bin', 'files': [{'path': name, 'url': SPEECH_CPP + name, 'size': size, 'sha256': sha}]}
+            for system, name, sha, size in SPEECH_BUILDS if system in SPEECH_SYSTEMS]
+
+
 def torch_cuda():
     """The GPU version's extra: torch's CUDA build for her voice, from PyTorch's own server (its sha256 is in their index)."""
     return [{'id': pid, 'part': 'gpu', 'label': 'Her voice on the graphics card (CUDA)', 'root': 'engine', 'folder': 'runtime',
              'page': 'https://pytorch.org', 'license': 'BSD-3-Clause (PyTorch), NVIDIA CUDA EULA', 'platforms': [WIN], 'accel': ['cuda'],
-             'build': 'gpu', 'driver': driver, 'unpack': 'torch-cuda',
+             'build': 'gpu', 'driver': driver, 'unpack': 'torch-cuda', 'engine': 'torch',
              'files': [{'path': url.rsplit('/', 1)[1].replace('%2B', '+'), 'url': url, 'size': size, 'sha256': sha}]}
             for pid, url, sha, size, driver in TORCH_CUDA]
 
@@ -94,7 +119,7 @@ def one(pack):
 
 if __name__ == '__main__':
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        packs = list(pool.map(one, PACKS)) + torch_cuda()
+        packs = list(pool.map(one, PACKS)) + speech_cpp() + torch_cuda()
     with open(os.path.join(ROOT, 'engine', 'model_packs.json'), 'w', encoding='utf-8') as f:
         json.dump({'version': 1, 'packs': packs}, f, indent=1)
         f.write('\n')

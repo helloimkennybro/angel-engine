@@ -1,9 +1,10 @@
 ; Angel Engine's Windows installer (Inno Setup 6): one Setup.exe holding the whole program (tools/build_portable.py's folder).
 ; The AI models (10 GB) and her files are too big for one installer: the first start downloads them, checked and resumable.
-;   iscc /DVersion=1.0.0-alpha.2 /DVariant=CPU /DSource="dist\windows-x64-cpu\Angel Engine" /DIcon=angel.ico /O. tools\installer_windows.iss
+;   iscc /DVersion=1.0.0 /DVariant=CPU /DSource="dist\windows-x64-cpu\Angel Engine" /DIcon=angel.ico /O. tools\installer_windows.iss
 ; Two versions: CPU (any PC) and GPU (adds llama.cpp's CUDA build; the first start fetches torch's CUDA build on an NVIDIA PC).
-; Installs for the current user (no administrator prompt). The user's files (%LOCALAPPDATA%\Angel Engine) are never touched, not
-; even by the uninstaller.
+; Installs for the current user (no administrator prompt). The user's files (%LOCALAPPDATA%\Angel Engine: chats, settings, characters,
+; downloaded models) are never touched by an install or an upgrade. The uninstaller asks: delete them too (everything), or keep them
+; (only the program goes; installing again finds them). A silent uninstall keeps them.
 #ifndef Version
   #error pass /DVersion=...
 #endif
@@ -55,3 +56,27 @@ Filename: "{app}\AngelEngine.exe"; Description: "Start Angel Engine"; Flags: now
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\app"
+
+[Code]
+var
+  DeleteUserFiles: Boolean;
+
+function UserFiles(): String;
+begin
+  Result := ExpandConstant('{localappdata}\Angel Engine');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    DeleteUserFiles := UninstallSilent() and (ExpandConstant('{param:DeleteUserFiles|no}') = 'yes');   { unins000.exe /VERYSILENT /DeleteUserFiles=yes }
+    if DirExists(UserFiles()) and not UninstallSilent() then
+      DeleteUserFiles := MsgBox('Also delete your Angel Engine files?' + #13#10#13#10 +
+        'Yes: delete everything, including your chats, settings, characters and the downloaded models (' + UserFiles() + ').' + #13#10#13#10 +
+        'No: remove only the program and keep your files, so installing it again finds them.',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+  end;
+  if (CurUninstallStep = usPostUninstall) and DeleteUserFiles then
+    DelTree(UserFiles(), True, True, True);
+end;

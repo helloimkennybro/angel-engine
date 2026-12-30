@@ -96,6 +96,32 @@ def voice_model_file():
     return os.path.join(paths.MODELS, 'Irodori-TTS-v4.1-Small-MF', 'model.safetensors')
 
 
+def voice_engine():
+    """'speechcpp' (her default voice on the Mac) or 'torch' (Windows and Linux, or a voice the user picked from Hugging Face)."""
+    return 'speechcpp' if any(p['id'] == 'voice-gguf' for p in packs()) else 'torch'
+
+
+def voice_files():
+    """The files her voice cannot start without, for the engine it runs on here."""
+    if voice_engine() == 'torch':
+        return [voice_model_file(), os.path.join(paths.MODELS, 'Semantic-DACVAE-Japanese-32dim', 'weights.pth')]
+    gguf = next((os.path.join(folder(p), p['files'][0]['path']) for p in packs() if p['id'] == 'voice-gguf'),
+                os.path.join(paths.MODELS, 'Irodori-TTS-v4.1-Small-MF-GGUF', 'Irodori-TTS-866M-MF-v4.1-F16.gguf'))
+    return [gguf, speech_exe() or os.path.join(paths.MODELS, 'speech.cpp-0.20.3', 'bin', 'READY')]
+
+
+def speech_exe():
+    """speech.cpp's program as unpacked here (its zip may hold it in a subfolder), or ''."""
+    base = os.path.join(paths.MODELS, 'speech.cpp-0.20.3', 'bin')
+    if not os.path.isfile(os.path.join(base, 'READY')):
+        return ''
+    name = 'speech.exe' if os.name == 'nt' else 'speech'
+    for root, _dirs, files in os.walk(base):
+        if name in files:
+            return os.path.join(root, name)
+    return ''
+
+
 def gpu_runtime_dir():
     """Where the CUDA build of torch for her voice is unpacked (the GPU version, on a PC with an NVIDIA card), or '' when it is not."""
     d = os.path.join(paths.MODELS, 'runtime', 'torch-cuda')
@@ -116,8 +142,15 @@ def packs(system=None, ram_gb=None):
     ram_gb = ram_gb or 16.0                      # (unknown: the normal size)
     with open(LIST, encoding='utf-8') as f:
         listed = json.load(f)['packs']
+    custom = (choices().get('custom') or {})
+    own_voice = isinstance(custom.get('voice'), dict) and system in custom['voice'].get('platforms', ()) and custom['voice'].get('files')
+    # her voice: speech.cpp where it is listed (the Mac), else the PyTorch runtime, which also runs a voice the user picked from
+    # Hugging Face (speech.cpp reads only its own GGUF)
+    speech = not own_voice and any(p.get('engine') == 'speechcpp' and system in p['platforms'] for p in listed)
     out, kind = [], None
     for p in listed:
+        if p.get('engine') == ('torch' if speech else 'speechcpp'):
+            continue
         low, high = p.get('ram_gb') or (0, 0)
         if system not in p['platforms'] or ram_gb < low or (high and ram_gb >= high):
             continue
@@ -133,7 +166,6 @@ def packs(system=None, ram_gb=None):
             if have < lo or (hi and have >= hi):
                 continue
         out.append(p)
-    custom = (choices().get('custom') or {})
     for part, mine in custom.items():
         if isinstance(mine, dict) and system in mine.get('platforms', ()) and mine.get('files'):
             out = [p for p in out if p['part'] != part or (part == 'voice' and p['id'] != 'voice')] + [mine]
@@ -171,7 +203,8 @@ def _wanted(part):
 def main_pack(part):
     """The pack that names the model of a part (the user's own pick, else the default): the one the window shows."""
     mine = [p for p in packs() if p['part'] == part]
-    return next((p for p in mine if p.get('custom')), None) or next((p for p in mine if p['id'] in ('voice', 'gpu-voice')), None) or \
+    return next((p for p in mine if p.get('custom')), None) or \
+        next((p for p in mine if p['id'] in ('voice-gguf', 'voice', 'gpu-voice')), None) or \
         (mine[0] if mine else None)
 
 
@@ -283,6 +316,10 @@ def _unpack(pack):
                 if not target.startswith(os.path.realpath(dest) + os.sep):
                     raise PackageError('%s would unpack outside its folder' % m.filename)
             z.extractall(dest)
+            for m in z.infolist():                    # (zipfile drops the permission bits: a program must stay runnable)
+                mode = (m.external_attr >> 16) & 0o777
+                if mode and not m.is_dir():
+                    os.chmod(os.path.join(dest, m.filename), mode)
         if pack.get('drop_download', True):
             os.remove(src)
             with open(src + '.unpacked', 'w') as mark:     # (the zip is gone on purpose: it is not "missing")

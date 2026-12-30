@@ -1,7 +1,7 @@
 """Build a self-contained Angel Engine for macOS (Apple silicon) or Windows (64-bit) from this checkout. Stdlib only; needs network
 access. The macOS app is built on a Mac, the Windows one by .github/workflows/windows-installer.yml:
 
-    python tools/build_portable.py --target macos-arm64|windows-x64 [--variant cpu|gpu] [--out dist] [--version 1.0.0-alpha.2] [--dmg]
+    python tools/build_portable.py --target macos-arm64|windows-x64 [--variant cpu|gpu] [--out dist] [--version 1.0.0] [--dmg]
 
 Windows comes in two versions (--variant), both tuned for her brain's speed on that hardware:
   cpu   for any PC: her brain runs on OpenVINO GenAI (int4, its own CPU kernels; prefix caching), or llama.cpp's Vulkan build when the PC
@@ -379,7 +379,7 @@ def build_windows(out, version, variant='cpu'):
         with open(os.path.join(folder, 'AngelEngine.bat'), 'w') as f:
             f.write(WIN_LAUNCHER_BAT.replace('@VARIANT@', variant))
     with open(os.path.join(folder, 'README.txt'), 'w') as f:
-        f.write(('Angel Engine %s (experimental alpha, ' + variant.upper() + ' version)\n\nRun AngelEngine.exe (or AngelEngine.bat).\nYour characters, models, settings and chats are kept in %%LOCALAPPDATA%%\\Angel Engine.\n'
+        f.write(('Angel Engine %s (' + variant.upper() + ' version)\n\nRun AngelEngine.exe (or AngelEngine.bat).\nYour characters, models, settings and chats are kept in %%LOCALAPPDATA%%\\Angel Engine.\n'
                 'Windows SmartScreen may warn about an unsigned app: More info > Run anyway.\n') % version)
     return folder
 
