@@ -1,0 +1,38 @@
+name: attach-installer
+# Copies the installer of a windows-installer run that PASSED its test onto a release that already exists (a draft too), if it is the
+# very file that was tested.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'Id of the windows-installer run'
+        type: string
+        required: true
+      tag:
+        description: 'Tag of the release, e.g. v1.0.0-alpha.2'
+        type: string
+        required: true
+      sha256:
+        description: 'Expected sha256 of the installer (printed by that run)'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+      WANT: ${{ inputs.sha256 }}
+    steps:
+      - run: |
+          test "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = success || { echo "::error::that run did not pass"; exit 1; }
+          gh run download "$RUN" -n AngelEngine-windows-x64-Setup
+          echo "$WANT  AngelEngine-windows-x64-Setup.exe" | sha256sum -c -
+          gh release upload "$TAG" AngelEngine-windows-x64-Setup.exe --clobber
