@@ -19,6 +19,7 @@ import pyglet
 
 from engine import pack, paths, safe_io
 from engine.app import pick, studio_data as sd, ui_params
+from engine.app.audio import load_media
 
 sys.path.insert(0, os.path.join(paths.VOICE, 'tts'))
 import voice_config  # noqa: E402  (plain Python; the voice process uses the same module)
@@ -304,7 +305,7 @@ def install(cls, S):
             try:
                 if self.vpreview is not None:
                     self.vpreview.pause()
-                self.vpreview = pyglet.media.load(path, streaming=False).play()
+                self.vpreview = load_media(path).play()
             except Exception as e:
                 self.toast(f'Cannot play that clip: {e}')
 

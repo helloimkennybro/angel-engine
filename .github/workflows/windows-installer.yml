@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       from_run:
-        description: 'Test the installer of this earlier run (its id) instead of building again'
+        description: 'Test the installer of this earlier run (its id) instead of building again, with this commit''s engine/ copied over it'
         type: string
         default: ''
 
@@ -80,6 +80,10 @@ jobs:
           & "$app\python\python.exe" tools\smoke_imports.py numpy PIL pyglet arcade torch transformers requests sentencepiece tkinter
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & "$app\app\runtime\llama.cpp\llama-server.exe" --version
+      - name: This commit's code on top of the earlier installer (a quick check while fixing, never what is released)
+        if: ${{ inputs.from_run }}
+        shell: pwsh
+        run: Copy-Item -Recurse -Force engine, asset_downloader.py, run.py "$env:LOCALAPPDATA\Programs\Angel Engine\app"
       - name: A software graphics driver (hosted machines have no graphics card; only for this test)
         shell: pwsh
         run: |
