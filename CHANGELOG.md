@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 
+- Camellia no longer ships inside the app: she is installed from Settings > Library (CPM) only. The app and the repository now carry only
+  the characters marked as bundled in `engine/pkgmgr/catalog.json` (the two Yuukas), and the first launch copies only those.
+- Installing a character whose files come from a shop zip no longer fails when the zip is found in Downloads.
+- Camellia's CPM package no longer names a breath file she doesn't have (the Library refused to install her).
 - Licence: Angel Engine's code, logo and icons are now under the MIT licence.
 - The `ffmpeg` program inside the apps now comes with its GPL licence texts, build details and source links (`docs/third_party/ffmpeg/`).
 

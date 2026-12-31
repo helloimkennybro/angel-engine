@@ -511,7 +511,7 @@ class PackageManager:
             arch = assets.find_archive(st['manual'])
             if arch:
                 try:
-                    rep = assets.import_archive(folder)
+                    rep = assets.import_archive(folder, arch)
                     if rep['failed']:
                         raise PackageError('%d files in %s did not match (%s)' % (len(rep['failed']), os.path.basename(arch), rep['failed'][0][1]))
                 except PackageError:

@@ -1,4 +1,15 @@
-# Angel Engine 1.0.0
+# Angel Engine 1.0.1
+
+## What's new in 1.0.1
+
+* **Camellia is a Library character, as intended.** 1.0.0 put her files into the app by mistake, so she showed up as already installed
+  without her model. Now she comes only from Settings > Library like any other CPM character. If 1.0.0 already put her in your
+  characters folder, she stays until you remove her there.
+* **Installing Camellia from the Library works.** It used to stop with an error twice: once because her package named a voice file
+  she doesn't have, and once when her BOOTH zip was found in Downloads.
+* **Licence:** Angel Engine is now under the MIT licence. The `ffmpeg` program inside the apps comes with its GPL licence texts and
+  source links (`docs/third_party/ffmpeg/`).
+
 
 > **A fan project, made for fun.** It still has rough edges (see Known problems). Your chats and settings live in the Angel Engine folder,
 > see below.

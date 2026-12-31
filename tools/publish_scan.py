@@ -10,9 +10,9 @@ import os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 EXCLUDE_DIRS = {'data', 'models', 'backups', 'dist', 'audio_samples', 'images', 'sdk', 'graphify-out', '__pycache__', '.git',
-                'publish', 'cpm_repo', '.venv', 'venv', 'node_modules', 'engine/voice/data', '_work_out'}
+                'publish', 'cpm_repo', '_resume', '.venv', 'venv', 'node_modules', 'engine/voice/data', '_work_out'}
 WEIGHTS_EXT = {'.safetensors', '.pt', '.pth', '.npz', '.gguf', '.bin', '.ckpt', '.onnx'}
-EXCLUDE_FILES = {'HANDOFF.md', 'VOICE_HANDOFF.md', 'ADVISOR_BRIEF.md',      # internal work logs
+EXCLUDE_FILES = {'HANDOFF.md', 'VOICE_HANDOFF.md', 'ADVISOR_BRIEF.md', 'RESUME.md',      # internal work logs (RESUME.md: the private snapshot's guide)
                  'M_PLUS_Rounded_1c.zip', '.DS_Store',            # one-off experiments that need this machine's backups / downloads:
                  'voice_layer_check.py', 'build_kaggle_calib.py', 'prompt_same.py', 'cubism_gl_shot.py', 'cubism_gl_sheet.py', 'ram_ui.py'}
 RESTRICTED_EXT = {'.png', '.jpg', '.jpeg', '.webp', '.mp3', '.ogg', '.wav', '.flac', '.m4a', '.skel', '.atlas', '.moc3', '.safetensors',
@@ -27,6 +27,20 @@ PERSONAL_PATH = re.compile(r'/Users/[A-Za-z0-9._-]+/|/pri' + r'vate/tmp/|/home/[
 MAX_FILE = 5 << 20
 
 
+def _shipped_characters():
+    """The characters that ship with the app: the "bundled" entries of the engine's own catalog. Every other character (Camellia ...)
+    is a CPM package installed from the Library, so its folder is never published or put in the app, even when this machine has it."""
+    import json
+    try:
+        with open(os.path.join(ROOT, 'engine', 'pkgmgr', 'catalog.json'), encoding='utf-8') as f:
+            return {str(e['id']) for e in json.load(f).get('packages', []) if isinstance(e, dict) and e.get('bundled') and e.get('id')}
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+SHIPPED_CHARACTERS = _shipped_characters()
+
+
 def rel(p):
     return os.path.relpath(p, ROOT).replace(os.sep, '/')
 
@@ -37,6 +51,8 @@ def excluded(r):
         return True
     if parts[-1] in EXCLUDE_FILES:
         return True
+    if parts[0] == 'characters' and len(parts) >= 3 and parts[1] not in SHIPPED_CHARACTERS:
+        return True                                       # a CPM character (installed from the Library), not one the app ships
     if parts[:2] == ['tools', '_work'] and parts[-1].endswith('_profile.json') or (parts[:2] == ['tools', '_work'] and '_profile_' in parts[-1] and parts[-1].endswith('.json')):
         return True                                       # profiler outputs
     if len(parts) >= 4 and parts[:2] == ['tools', '_work']:
@@ -59,7 +75,7 @@ def keep_dir(r):
     """A character's voices folder (and its clip_metadata) is walked even though its audio is never published: only the whitelisted
     voice JSON files inside survive the per-file rule."""
     p = r.split('/')
-    return p[0] == 'characters' and ((len(p) == 3 and p[2] == 'voices') or (len(p) == 4 and p[2] == 'voices' and p[3] == 'clip_metadata'))
+    return p[0] == 'characters' and len(p) >= 2 and p[1] in SHIPPED_CHARACTERS and ((len(p) == 3 and p[2] == 'voices') or (len(p) == 4 and p[2] == 'voices' and p[3] == 'clip_metadata'))
 
 
 def file_list():

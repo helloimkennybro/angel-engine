@@ -1,6 +1,6 @@
 # Angel Engine
 
-> **Version 1.0.0, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
+> **Version 1.0.1, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
 > [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`. A fresh install has **limited characters**
 > (Yuuka's two outfits and Camellia, whom you import yourself from her
 > creator's BOOTH page); more come from the CPM catalog.
