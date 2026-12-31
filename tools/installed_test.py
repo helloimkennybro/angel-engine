@@ -18,6 +18,7 @@ ap.add_argument('--shots', required=True)
 ap.add_argument('--minutes', type=float, default=10)
 ap.add_argument('--loud', action='store_true', help='let the sound out of the speakers')
 ap.add_argument('--lecture', action='store_true', help='test lecture mode')
+ap.add_argument('--follow-up', type=float, default=0, help='send a second message this many seconds after the first reply (timed too)')
 args = ap.parse_args()
 assert os.environ.get('ANGEL_HOME'), 'set ANGEL_HOME to a throw-away folder first'
 shots, app = os.path.abspath(args.shots), os.path.abspath(args.app)
@@ -26,6 +27,55 @@ os.chdir(app)
 sys.path[0] = app
 sys.argv = ['run.py']
 t0 = time.monotonic()
+
+
+def no_app_nap():
+    """macOS: keep this process running at full pace with the screen asleep (no App Nap, timers not slowed), without keeping the
+    display on: NSProcessInfo beginActivity with 'user initiated' + 'latency critical', but not 'idle display sleep disabled'.
+    Returns the activity (keep it alive) or None. Off macOS it does nothing."""
+    if sys.platform != 'darwin':
+        return None
+    import ctypes
+    import ctypes.util
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library('objc'))
+    ctypes.cdll.LoadLibrary('/System/Library/Frameworks/Foundation.framework/Foundation')
+    objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    send = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(('objc_msgSend', objc))
+    send_s = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)(('objc_msgSend', objc))
+    send_a = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p)(('objc_msgSend', objc))
+    sel = objc.sel_registerName
+    info = send(objc.objc_getClass(b'NSProcessInfo'), sel(b'processInfo'))
+    why = send_s(objc.objc_getClass(b'NSString'), sel(b'stringWithUTF8String:'), b'Angel Engine installed test')
+    user_initiated, latency_critical = 0x00FFFFFF, 0xFF00000000     # (NSActivityIdleDisplaySleepDisabled, 1 << 40, is left out)
+    activity = send_a(info, sel(b'beginActivityWithOptions:reason:'), user_initiated | latency_critical, why)
+    send(activity, sel(b'retain'))
+    return activity
+
+
+def screens_while_asleep():
+    """macOS lists no *active* display while the screen sleeps, so pyglet could not open a window at all: fall back to the online
+    ones (a sleeping display is still online). Off macOS, or with the screen on, nothing changes."""
+    if sys.platform != 'darwin':
+        return
+    from ctypes import POINTER, byref, c_uint32
+    from pyglet.display import cocoa
+    from pyglet.libs.darwin.cocoapy import CGDirectDisplayID, quartz
+    quartz.CGGetOnlineDisplayList.argtypes = [c_uint32, POINTER(CGDirectDisplayID), POINTER(c_uint32)]
+    active = cocoa.CocoaDisplay.get_screens
+
+    def get_screens(self):
+        found = active(self)
+        if found:
+            return found
+        ids, count = (CGDirectDisplayID * 32)(), c_uint32()
+        quartz.CGGetOnlineDisplayList(32, ids, byref(count))
+        return [cocoa.CocoaScreen(self, d) for d in list(ids)[:count.value]]
+    cocoa.CocoaDisplay.get_screens = get_screens
+
+
+_activity = no_app_nap()
+screens_while_asleep()
 
 
 def say(*a):
@@ -122,7 +172,10 @@ def watch(_dt):
         if 'spoken' in seen and 'english' in seen and 'shot2' not in first:
             capture('installed_2_reply')
             mark('shot2', 'done')
-            settings_tour()
+            if args.follow_up:
+                pyglet.clock.schedule_once(lambda _d: follow_up(), args.follow_up)
+            else:
+                settings_tour()
             return
     if win.llm.error:
         mark('llm_error', 'brain error:', win.llm.error)
@@ -141,6 +194,30 @@ def watch(_dt):
         diagnose()
         return win.close()
     pyglet.clock.schedule_once(watch, 0.25)
+
+
+def follow_up():
+    """A second message after a pause (her quiet-time work, such as the read-back check loading, has run by then): timed the same way."""
+    conv = win.ui.cur or {'messages': []}
+    before = len(conv['messages'])
+    win.ui.field.set('予算の話、少しだけ聞いてくれる？')
+    win.ui.send()
+    sent = time.monotonic()
+    say('follow-up sent')
+
+    def check(_dt):
+        msgs = (win.ui.cur or {'messages': []})['messages']
+        got = [m for m in msgs[before:] if m['who'] == 'yuuka' and m.get('text')]
+        if got:
+            say('follow-up reply after %.1f s: %s' % (time.monotonic() - sent, got[-1]['text']))
+            settings_tour()
+        elif time.monotonic() - sent > 120:
+            say('FAIL no follow-up reply in 2 min')
+            seen.pop('reply', None)
+            win.close()
+        else:
+            pyglet.clock.schedule_once(check, 0.25)
+    pyglet.clock.schedule_once(check, 0.25)
 
 
 def settings_tour():

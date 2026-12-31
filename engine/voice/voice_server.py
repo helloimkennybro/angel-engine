@@ -68,6 +68,10 @@ log = logging.getLogger('voice_server')
 # hold playback): the mismatch is recorded instead. Before: up to 2 retries, best take played (backup:
 # experiments/07_streaming_probe/backup/voice_server.py).
 AUDIT_DIR = os.path.join(OUTPUT, 'audit')
+# The read-back check (kotoba-whisper re-hearing each played sentence, logged for later) is off: on a 16 GB Mac loading and running it
+# slowed her next reply by 5-6 s, and it never changed what she said (the user's call, 12-31). ANGEL_READ_BACK=1 turns it on for testing.
+# The microphone still uses the same recognizer, read in when it is first used.
+READ_BACK = os.environ.get('ANGEL_READ_BACK') == '1'
 AUDIT_LOG = os.path.join(AUDIT_DIR, 'audit.jsonl')
 AUDIT_IDLE = 0.3
 SILENT_RETRIES = 2                     # a take that comes out silent is never played: another seed, up to this often
@@ -324,6 +328,14 @@ def main():
                                 STUDENT)
         return verifier, fast
 
+    def drop_checkers():
+        """Free the checker (1.2 GB) when its checks are done, on a computer under 24 GB: kept, it pushed her brain's memory out and her
+        next reply waited 5-6 s for it (tested 12-31). It is read in again at the next check, while she is quiet."""
+        nonlocal verifier, fast
+        with checker_lock:
+            verifier = fast = None
+        _release_memory()
+
     def preload_checkers():
         """Read the checker's model in right after 'ready', in the background: its first use used to land in the middle of a conversation,
         and the next message waited for it (2.6 s). A short silent clip is run once so its kernels are compiled too."""
@@ -362,12 +374,16 @@ def main():
                 timeline.mark('voice: %d clips prepared in the background' % n)
         threading.Thread(target=prepare, name='voice-prepare', daemon=True).start()
     os.makedirs(AUDIT_DIR, exist_ok=True)
+    small_memory = False
     try:
         from engine import eco
-        budget = bool(eco.budget_reasons()) or os.environ.get('ANGEL_ECO', '') == '1'
+        small_memory = eco.profile()['ram'] < 24
+        budget = (bool(eco.budget_reasons()) or os.environ.get('ANGEL_ECO', '') == '1' or os.environ.get('ANGEL_PRELOAD_CHECKER') == '0'
+                  or small_memory)          # (16 GB: held from the start, it pushed the brain's memory out; her first
+                                                         # reply waited 5-10 s for it to come back instead of 0.9 s. Tested 12-31)
     except Exception:
         budget = False
-    if not budget:                                   # (a machine short of memory loads it at its first use instead: it is 1.2 GB)
+    if READ_BACK and not budget:                     # (under 24 GB, or short of memory: loaded at its first use instead, while she is quiet: 1.2 GB)
         threading.Thread(target=preload_checkers, name='checker-preload', daemon=True).start()
     audits = []                                      # (rid, index, text, path, audio, sr, meta) played, not yet checked
 
@@ -412,11 +428,18 @@ def main():
                     continue                         # (quiet was extended meanwhile)
                 item = audits.pop(0)
                 audit_span[0] = time.perf_counter()
+                timeline.mark('voice: read-back check start')
                 try:
                     audit(*item)
                 except Exception:                    # a broken check is reported, never takes the voice down
                     log.exception('audit of response %s sentence %d failed', item[0], item[1])
                 audit_span[1] = time.perf_counter()
+                timeline.mark('voice: read-back check end (%.2f s)' % (audit_span[1] - audit_span[0]))
+                if not audits:
+                    if small_memory:
+                        drop_checkers()
+                    else:
+                        _release_memory()            # (the checker's scratch buffers too)
                 continue
         else:
             msg = requests.get()
@@ -566,7 +589,7 @@ def main():
                   'face_index': face_index + face_base if face_index >= 0 else face_index, 'text': s,
                   'takes': attempt + 1, 'check': 'async',
                   'timings': {k: round(v, 3) for k, v in r.timings.items() if isinstance(v, float)}})
-            if msg.get('audit', True):               # (touch reactions skip it: canned lines, and the check
+            if READ_BACK and msg.get('audit', True):  # (touch reactions skip it: canned lines, and the check
                 audits.append((rid, idx, s, path, audio, r.sample_rate,   # shares the GPU with the window)
                                dict(emotion=r.condition['emotion'], intensity=intensity,
                                     seed=r.seed, takes=attempt + 1)))

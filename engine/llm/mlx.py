@@ -220,6 +220,8 @@ class MLXBackend(Backend):
                 self._cache, self._cached_ids = None, []      # whatever went wrong with the cache: start clean, never answer from a bad one
                 cache, feed, common = self._reuse(ids)
             self._cached_ids = ids[:common]                  # (while it generates the cache is not a clean prefix of anything)
+            from engine.app import timeline
+            timeline.mark('brain: %d tokens, %d reused, %d to read' % (len(ids), common, len(feed)))
             try:
                 for response in stream_generate(
                     self.model, self.tokenizer, mx.array(feed),

@@ -207,7 +207,10 @@ class Translator:
             kind = job[0]
             try:
                 if kind == 'load':
+                    from engine.app import timeline
+                    timeline.mark('translator: loading %s' % (job[1] if len(job) > 1 else 'mlx'))
                     self._load(job[1] if len(job) > 1 else None)
+                    timeline.mark('translator: loaded %s' % (job[1] if len(job) > 1 else 'mlx'))
                 elif kind == 'unload':
                     self.engines = {}
                 elif kind == 'line':

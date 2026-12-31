@@ -10,6 +10,10 @@
 - The first-start window has the app's look: the same glass card, buttons, switches, fonts and springs as Settings.
 - The first-start window prepares the voice clips of the character being launched (it used to take the first one listed).
 - A Hugging Face voice repo of .gguf files is explained instead of being called "not an Irodori-TTS model".
+- Faster replies after the first launch: the background read-back check of her voice (a speech recognizer re-hearing each sentence,
+  for logs only) is off. On a 16 GB Mac loading it slowed her next reply to 5-10 s; now her first word comes after about 1 s and a
+  short reply is done in about 2 s. The microphone still works: it loads the recognizer when it is first used.
+- Her voice's background work (preparing her other clips) also waits while her brain writes, not only while she speaks.
 - Camellia no longer ships inside the app: she is installed from Settings > Library (CPM) only. The app and the repository now carry only
   the characters marked as bundled in `engine/pkgmgr/catalog.json` (the two Yuukas), and the first launch copies only those.
 - Installing a character whose files come from a shop zip no longer fails when the zip is found in Downloads.

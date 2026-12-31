@@ -1475,9 +1475,9 @@ class Viewer(arcade.Window):
         self._llm_events()
         self._tick_unvoiced_reply()
         self._dispatch_chat_queue()
-        if self.voice is not None and (self.touch.active() or self.ctrl.state == 'SPEAKING'):
-            self.voice.quiet(3.0)                    # its read-back checks share the GPU: not while she's touched
-                                                     # or talking (they slowed frames to 15 ms for ~0.2 s)
+        if self.voice is not None and (self.touch.active() or self.ctrl.state == 'SPEAKING' or getattr(self.llm, 'busy', False)):
+            self.voice.quiet(3.0)                    # its read-back checks and background clip encoding share the GPU: not while
+                                                     # she's touched, talking or her brain writes (they slowed frames, and her replies)
         if self.audio:
             self.audio.update(dt)
         if self.ui:

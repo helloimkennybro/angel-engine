@@ -429,20 +429,30 @@ class LLMService:
         limited = system + list(reversed(kept))
 
         def stream():
+            from engine.app import timeline
+            timeline.mark('brain: reply started')
             answer = ''
+            first = [True]
             output_filter = ReplyFilter(params.get('stop', ()))
             def pieces():
                 """The brain's tokens, each one computed while holding the GPU lock the MLX subtitle translator also takes: two threads
                 must never run MLX at the same moment (a lecture produced gibberish when they did)."""
                 it = iter(backend.stream_chat(limited, params))
+                waited = [time.perf_counter(), None]
                 while True:
                     with translator.GPU_LOCK:
+                        if waited[1] is None:
+                            waited[1] = time.perf_counter()
+                            timeline.mark('brain: GPU lock after %.2f s' % (waited[1] - waited[0]))
                         piece = next(it, None)
                     if piece is None:
                         return
                     yield piece
             try:
                 for piece in pieces():
+                    if first[0]:
+                        first[0] = False
+                        timeline.mark('brain: first token')
                     if self._stop.is_set():
                         self.events.put(('stopped', answer))
                         return
@@ -459,6 +469,7 @@ class LLMService:
                     answer += visible
                     self.events.put(('token', visible))
                 answer = remove_repeated_tail(answer)
+                timeline.mark('brain: reply done (%d chars)' % len(answer))
                 self.events.put(('done', answer))
             except Exception as exc:
                 self.error = str(exc)
