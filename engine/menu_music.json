@@ -1,0 +1,26 @@
+{
+ "version": 1,
+ "license": "Blue Archive music: (c) NEXON Games Co., Ltd. / Yostar. Not part of Angel Engine and not redistributed by it; downloaded from the Blue Archive wiki for your personal, non-commercial use.",
+ "note": "The app's own menu music: Angel Engine is made for Blue Archive fans first. A character's own track (character.json \"music\") is offered first when it has one.",
+ "groups": {"music": "Menu music"},
+ "files": [
+  {
+   "path": "Constant_Moderato.ogg",
+   "title": "Constant Moderato",
+   "urls": ["https://static.wikia.nocookie.net/blue-archive/images/5/5b/Constant_Moderato.ogg/revision/latest?cb=20210309190234"],
+   "sha256": "039ddb58134a47ec1503554a0bdb2fb179df6a155cf04a60720b6892fde3b55c",
+   "sha1": "399062648ff55c997c58c035544a228cf1ca7345",
+   "size": 2166364,
+   "group": "music"
+  },
+  {
+   "path": "Aoharu.ogg",
+   "title": "Aoharu",
+   "urls": ["https://static.wikia.nocookie.net/blue-archive/images/b/b4/Aoharu.ogg/revision/latest?cb=20210309185550"],
+   "sha256": "25d9e1f1d5bfd1a5e8633d7637122fd67f46b40f9be7bfdcf60df51bc7ff111b",
+   "sha1": "279671710e924230efb89c89e7d2f3e830cdc337",
+   "size": 2203686,
+   "group": "music"
+  }
+ ]
+}

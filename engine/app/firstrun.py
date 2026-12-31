@@ -18,17 +18,13 @@ import arcade
 import pyglet
 
 from engine import paths
-from engine.app import brand, fonts
+from engine.app import brand
 from engine.pkgmgr import assets, fmt_size, models
 
-INK = (28, 30, 38)
-MUTED = (104, 110, 126)
-LINE = (222, 224, 232)
-CARD = (255, 255, 255)
-BACK = (244, 245, 249)
-ACCENT = (73, 132, 232)
-ACCENT_DARK = (52, 108, 204)
-DANGER = (196, 74, 74)
+from engine.app.ui import (BLUE as ACCENT, BODY, DISPLAY, LINE, MUTED, NAVY as INK, PALETTE, RED as DANGER, Layer, Txt, a,
+                          rounded)
+
+BACK = PALETTE['canvas']
 W, H = 1000, 760
 PRESETS = (('p_all', 'Everything', {'voice', 'brain', 'subtitles', 'gpu'}), ('p_voice', 'Her voice, no AI', {'voice', 'gpu'}),
            ('p_her', 'Only her', set()))
@@ -59,13 +55,106 @@ def _wrap(text, chars):
     return out
 
 
+class _Skin:
+    """What the app's drawing parts (ui.Txt, ui.Layer) need from the app's UI object, for this window: the retina ratio, the glass
+    renderer, the canvas size, the text cache and the same jelly springs."""
+
+    def __init__(self, win):
+        self.win, self.scale, self.w, self.h = win, 1.0, W, H
+        self.k = win.get_pixel_ratio()
+        self._pixels, self._tx, self._fits = None, {}, {}
+        self.jf, self.an = {}, {}
+        try:
+            from engine.app.gel import Gel
+            self.gel = Gel(win.ctx)
+        except Exception as ex:                              # (flat panels: Layer draws a plain fill instead)
+            print('GelUI unavailable in the setup window, using flat panels:', repr(ex))
+            self.gel = None
+
+    def frame(self):
+        k = self.win.get_pixel_ratio()
+        if k != self.k:                                      # (moved to another screen: text is redrawn at its density)
+            self.k = k
+        if self.gel is not None:
+            self.gel.new_frame()
+
+    def view(self, pixels):
+        if pixels == self._pixels:
+            return
+        self._pixels = pixels
+        from pyglet.math import Mat4, Vec3
+        s = 1.0 / self.k if pixels else 1.0
+        self.win.ctx.view_matrix = Mat4.from_scale(Vec3(s, s, 1.0))
+
+    def tx(self, key, text, size=12, color=INK, font=BODY, weight='normal', italic=False, **kw):
+        t = self._tx.get(key)
+        if t is None:
+            t = self._tx[key] = Txt(self, text, size, color, font, weight, italic, **kw)
+        t.color = a(color, color[3] if len(color) > 3 else 255)
+        return t.set(text)
+
+    def fit(self, key, text, size, color, width):
+        """One line, cut with … to fit width (once per text and width)."""
+        sig = (text, int(width), round(self.k, 3))
+        got = self._fits.get(key)
+        if got is None or got[0] != sig:
+            t, cut = self.tx(key, text, size, color), text
+            if t.w() > width:
+                lo, hi = 0, len(text)
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if t.set(text[:mid] + '…').w() <= width:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                cut = text[:lo] + '…'
+            self._fits[key] = got = (sig, cut)
+        return self.tx(key, got[1], size, color)
+
+    @staticmethod
+    def _spring(x, v, target, dt, k, c):
+        n = int(dt / 0.006) + 1
+        h = dt / n
+        for _ in range(n):
+            v += ((target - x) * k - v * c) * h
+            x += v * h
+        return x, v
+
+    def tick(self, dt, hover, pressed):
+        for key, st in self.jf.items():                     # hover grows a control, a press squashes it, release wobbles back
+            st[0], st[1] = self._spring(st[0], st[1], 1.0 if hover == key else 0.0, dt, 240.0, 19.0)
+            st[2], st[3] = self._spring(st[2], st[3], 1.0 if pressed == key else 0.0, dt, 380.0, 17.5)
+        for st in self.an.values():
+            st[0], st[1] = self._spring(st[0], st[1], st[2], dt, st[3], st[4])
+
+    def jel(self, key, r, grow=0.035, squash=0.11):
+        st = self.jf.setdefault(key, [0.0, 0.0, 0.0, 0.0])
+        sx = 1.0 + grow * st[0] + squash * 0.75 * st[2]
+        sy = 1.0 + grow * st[0] - squash * st[2]
+        cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+        hw, hh = (r[2] - r[0]) / 2 * sx, (r[3] - r[1]) / 2 * sy
+        return (cx - hw, cy - hh, cx + hw, cy + hh)
+
+    def press(self, key):
+        return self.jf.get(key, (0, 0, 0, 0))[2]
+
+    def anim(self, key, target, k=300.0, c=19.0):
+        st = self.an.get(key)
+        if st is None:
+            st = self.an[key] = [target, 0.0, target, k, c]
+        st[2] = target
+        return st[0]
+
+
 class FirstRun(arcade.Window):
     """state: ask -> downloading [-> preparing] -> done | error. `closed_ok` is True only when every file is in place.
     preparing: her voice's clips are encoded once (engine/voice/prepare_voice.py), started as soon as her voice and her files are here
     (so it mostly runs while the brain still downloads); Skip starts her anyway and the voice server finishes it in the background."""
 
-    def __init__(self, needs, auto=False, visible=True):
-        super().__init__(W, H, 'Angel Engine: first run', resizable=False, vsync=True, visible=visible)
+    def __init__(self, needs, auto=False, visible=True, character=None):
+        super().__init__(W, H, 'Angel Engine: first run', resizable=False, vsync=False, visible=visible,
+                         update_rate=1 / 45, draw_rate=1 / 45)        # (45 fps is smooth for the springs and keeps a fanless Mac cool)
+        self.character = character                           # the character about to start (her voice clips are prepared for her)
         self.needs = needs                                   # [(cid or 'model:<part>', display name, status dict)]
         self.pick = {c[6:]: bool(st.get('wanted', True)) for c, _n, st in needs if c.startswith('model:')}
         self.editing = None                                  # the part whose Hugging Face model is being typed, or None
@@ -84,7 +173,10 @@ class FirstRun(arcade.Window):
         self.prep = None                                     # the voice preparation process, or None
         self.prep_prog = {'done': 0, 'total': 0}
         self.hover = None
-        self.font = fonts.stack('Helvetica Neue', 'Arial')
+        self.pressed = None
+        self.skin = _Skin(self)
+        self.layers = {n: Layer(self.skin) for n in ('card', 'ctl')}
+        self.backdrop = None
         self.background_color = BACK
         self.hosts = []
         for _c, _n, st in needs:
@@ -98,12 +190,11 @@ class FirstRun(arcade.Window):
             pass
         try:
             im = brand.logo_image('dark', tint=ACCENT)
-            k = 128 / max(im.size)
+            k = 160 / max(im.size)
             self.logo = arcade.Texture(im.resize((max(1, round(im.width * k)), max(1, round(im.height * k)))))
             self.logo_wh = self.logo.size
         except Exception:
             self.logo = None
-        self._texts = {}
         if auto:
             self.start()
 
@@ -154,6 +245,9 @@ class FirstRun(arcade.Window):
                     self.prog.update(done=b + info['done'], files_done=f + info['files_done'])
                 if cid.startswith('model:'):
                     rep = models.fetch(cid[6:], cancel=self.cancel, progress=progress)
+                elif cid.startswith('music:'):
+                    from engine.app import menu_music
+                    rep = menu_music.fetch(cancel=self.cancel, progress=progress)
                 else:
                     rep = assets.fetch(os.path.join(paths.CHARACTERS, cid), workers=8, cancel=self.cancel, progress=progress)
                 for path, why in rep['failed']:
@@ -171,7 +265,7 @@ class FirstRun(arcade.Window):
                 self._start_prep()
         except Exception as ex:                              # never leave the window waiting on a dead thread
             self.report.append(('', '', '%s: %s' % (type(ex).__name__, ex)))
-        complete = not self.report and all(assets.missing(c) == 0 for c, _n, _s in todo if not c.startswith('model:'))
+        complete = not self.report and all(assets.missing(c) == 0 for c, _n, _s in todo if _her(c))
         if complete:
             self._start_prep()
             self._wait_prep()
@@ -189,9 +283,9 @@ class FirstRun(arcade.Window):
             gguf, exe = models.voice_files()
             if not (os.path.isfile(gguf) and os.path.isfile(exe)):
                 return
-            if any(assets.missing(c) for c, _n, _s in self.needs if not c.startswith('model:')):
+            if any(assets.missing(c) for c, _n, _s in self.needs if _her(c)):
                 return
-            cid = next((c for c, _n, _s in self.needs if not c.startswith('model:')), None)
+            cid = self.character or next((c for c, _n, _s in self.needs if _her(c)), None)
             env = dict(os.environ, ANGEL_VOICE_GGUF=gguf, ANGEL_SPEECH_EXE=exe, ANGEL_VOICE_ENGINE='speechcpp')
             if cid:
                 env['CHARACTER'] = cid
@@ -243,113 +337,179 @@ class FirstRun(arcade.Window):
 
     def can_start(self):
         """Her own files are all here: the app can open, whatever happened to the models."""
-        return all(assets.missing(c) == 0 for c, _n, _s in self.needs if not c.startswith('model:'))
+        return all(assets.missing(c) == 0 for c, _n, _s in self.needs if _her(c))
 
     # ------------------------------------------------------------------------------------------------ drawing
-    def _text(self, key, text, x, y, size, color, width=None, bold=False, align='left', anchor_x='left', anchor_y='baseline'):
-        t = self._texts.get(key)
-        if t is None:
-            t = arcade.Text(text, x, y, color, size, width=width, align=align, bold=bold, font_name=self.font,
-                            multiline=bool(width), anchor_x=anchor_x, anchor_y=anchor_y)
-            self._texts[key] = t
-        if t.text != text:
-            t.text = text
-        if tuple(t.color[:3]) != tuple(color[:3]):
-            t.color = color
-        t.x, t.y = x, y
-        t.draw()
+    # The app's own look (engine/app/ui.py): GelUI liquid-glass card and pills over a soft backdrop, the app's fonts and
+    # palette, retina text, and the same jelly springs on hover and press.
+    def _t(self, key, text, size=11, color=INK, bold=False, width=None, display=False, **kw):
+        return self.skin.tx(key, text, size, color, DISPLAY if display else BODY, 'bold' if bold else 'normal', width=width, **kw)
 
-    def _button(self, name, label, cx, cy, w, h, primary=True, enabled=True, small=False, on=False):
+    def _pill(self, L, name, label, rect, kind='plain', enabled=True, size=10.5):
+        """A glass button like the app's: kind 'primary' (accent glass, white text), 'on' (a picked preset), 'plain' (accent text)."""
         hot = enabled and self.hover == name
-        fill = (ACCENT_DARK if hot else ACCENT) if primary else ((226, 234, 250) if on else (236, 238, 244) if hot else CARD)
-        if not enabled:
-            fill = (200, 205, 216)
-        arcade.draw_rect_filled(arcade.XYWH(cx, cy, w, h), fill)
-        if not primary:
-            arcade.draw_rect_outline(arcade.XYWH(cx, cy, w, h), ACCENT if on else LINE, 2)
-        self._text('b_' + name, label, cx, cy, 12 if small else 15, (255, 255, 255) if primary else (ACCENT_DARK if on else INK), bold=True,
-                   anchor_x='center', anchor_y='center')
-        self.buttons[name] = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2) if enabled else None
+        if kind == 'primary':
+            tint = (ACCENT[0], ACCENT[1], ACCENT[2], (0.96 if hot else 0.90) if enabled else 0.25)
+            ink = PALETTE['white']
+        elif kind == 'on':                                   # (the picked preset: like a switch that is on)
+            tint, ink = (ACCENT[0], ACCENT[1], ACCENT[2], 0.84 if hot else 0.78), PALETTE['white']
+        else:
+            tint, ink = (255, 255, 255, 0.60 if hot else 0.42), ACCENT if enabled else MUTED
+        r = self.skin.jel(name, rect, grow=0.04, squash=0.12) if enabled else rect
+        h = rect[3] - rect[1]
+        L.glass(*r, h / 2, tint=tint, alpha=1.0, edge=9.0, refract=5.0, frost=0.5, shadow=0.24, spread=8.0, drop=3.0, adapt=0.1)
+        L.text(self._t(('b', name), label, size, ink, bold=kind == 'primary', anchor_x='center', anchor_y='center'),
+               (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2 + 0.5)
+        self.buttons[name] = rect if enabled else None
+
+    def _toggle(self, L, name, on, x0, cy):
+        """The app's switch: an accent glass track and a white glass knob that springs across."""
+        r = (x0, cy - 12, x0 + 44, cy + 12)
+        tint = (ACCENT[0], ACCENT[1], ACCENT[2], 0.78) if on else (255, 255, 255, 0.30)
+        L.glass(*self.skin.jel(name, r, grow=0.05, squash=0.12), 12, tint=tint, edge=8.0, refract=4.0, frost=0.5, shadow=0.22,
+                spread=7.0, drop=2.5, adapt=0.0)
+        t = self.skin.anim('tk:' + name, 1.0 if on else 0.0, k=330.0, c=17.0)
+        kx = x0 + 12 + 20 * max(-0.12, min(1.12, t))
+        kw = 10.5 + 1.5 * self.skin.press(name)
+        L.glass(kx - kw, cy - 10.5, kx + kw, cy + 10.5, 10.5, tint=(255, 255, 255, 0.58), edge=7.0, refract=7.0, frost=0.15,
+                shadow=0.40, spread=5.0, drop=2.0, adapt=0.0, spec=0.9)
+        self.buttons[name] = (x0 - 6, cy - 16, x0 + 50, cy + 16)
+
+    def _bar(self, L, x0, x1, y, frac):
+        """A glass progress track with an accent glass fill."""
+        L.glass(x0, y - 8, x1, y + 8, 8, tint=(255, 255, 255, 0.40), edge=6.0, refract=3.0, frost=0.6, shadow=0.16, spread=6.0,
+                drop=2.0, adapt=0.0)
+        fill = self.skin.anim('bar', frac, k=60.0, c=14.0)
+        if fill > 0.003:
+            L.glass(x0 + 2, y - 6, x0 + 2 + max(12, (x1 - x0 - 4) * min(1, fill)), y + 6, 6, tint=(ACCENT[0], ACCENT[1], ACCENT[2], 0.82),
+                    edge=5.0, refract=3.0, frost=0.3, shadow=0.0, spread=4.0, drop=0.0, adapt=0.0, spec=0.8)
+
+    def _backdrop(self):
+        """The scene behind the glass: soft accent light and her halo, made once (numpy, as the app's logo is)."""
+        if self.backdrop is not None:
+            return self.backdrop
+        import numpy as np
+        from PIL import Image
+        w, h = W, H
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        top, bottom = np.array((233, 240, 252), np.float32), np.array(BACK, np.float32)
+        img = bottom + (top - bottom) * (1 - yy / h)[..., None]
+        for (cx, cy, sig, col, amt) in ((0.12, 0.10, 300, ACCENT, 0.34), (0.92, 0.22, 260, (154, 104, 199), 0.16),
+                                        (0.80, 0.92, 330, (120, 186, 240), 0.26), (0.06, 0.88, 230, (255, 212, 178), 0.22)):
+            g = np.exp(-((xx - cx * w) ** 2 + (yy - cy * h) ** 2) / (2 * sig * sig))[..., None] * amt
+            img = img * (1 - g) + np.array(col, np.float32) * g
+        im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
+        try:
+            halo = brand.logo_image('dark', tint=ACCENT)
+            k = 520 / max(halo.size)
+            halo = halo.resize((round(halo.width * k), round(halo.height * k)))
+            al = halo.getchannel('A').point(lambda v: int(v * 0.22))
+            halo.putalpha(al)
+            im.alpha_composite(halo, (w - halo.width + 90, 10))
+        except Exception:
+            pass
+        self.backdrop = arcade.Texture(im, hash='firstrun-backdrop')
+        return self.backdrop
 
     def on_draw(self):
         self.clear()
         self.buttons = {}
-        card = arcade.XYWH(W / 2, H / 2, W - 120, H - 100)
-        arcade.draw_rect_filled(card, CARD)
-        arcade.draw_rect_outline(card, LINE, 2)
-        left = 90
+        sk = self.skin
+        sk.frame()
+        sk.view(pixels=False)
+        arcade.draw_texture_rect(self._backdrop(), arcade.LBWH(0, 0, W, H))
+        x0, x1, y0, y1 = 56, W - 56, 36, H - 36
+        C = self.layers['card']
+        C.begin()
+        C.glass(x0, y0, x1, y1, 26, tint=(255, 255, 255, 0.52), edge=14.0, refract=9.0, frost=0.92, spread=30.0, drop=12.0, adapt=0.5)
+        C.draw()
+        L = self.layers['ctl']
+        L.begin()
+        left, right = x0 + 44, x1 - 44
+        width = right - left
         if self.logo is not None:
             lw, lh = self.logo_wh
-            k = 80 / max(lw, lh)
-            arcade.draw_texture_rect(self.logo, arcade.XYWH(left + 40, H - 120, lw * k, lh * k))
-        self._text('title', 'Angel Engine', left + 100, H - 112, 30, INK, bold=True)
-        self._text('sub', 'One last step before she appears', left + 100, H - 140, 15, MUTED)
-        y = H - 200
-        width = W - 2 * left
+            k = 46 / max(lw, lh)
+            L.live(lambda: arcade.draw_texture_rect(self.logo, arcade.XYWH(left + 23, y1 - 62, lw * k, lh * k)))
+        L.text(self._t('title', 'Angel Engine', 21, INK, display=True, bold=True), left + 62, y1 - 60)
+        L.text(self._t('sub', 'FIRST START  ·  ONE LAST STEP BEFORE SHE APPEARS', 7.5, MUTED), left + 63, y1 - 78)
+        y = y1 - 124
         if self.state == 'ask':
-            self._text('what', 'What to install:', left, y, 17, INK, bold=True)
+            L.text(self._t('what', 'WHAT TO INSTALL', 8.5, ACCENT), left, y)
+            pw = 132
             for i, (name, label, _parts) in enumerate(PRESETS):
-                self._button(name, label, W - left - 470 + 160 * i + 70, y + 6, 150, 32, primary=False, small=True,
-                             on=self._preset() == name)
-            y = self._rows(left, y - 40, width) - 4
+                px = right - (3 - i) * (pw + 8) + 8
+                self._pill(L, name, label, (px, y - 11, px + pw, y + 17), 'on' if self._preset() == name else 'plain', size=10)
+            y = self._rows(L, left, y - 22, width)
             if self.editing:
                 what = 'her voice (an Irodori-TTS model)' if self.editing == 'voice' else 'her brain (a chat model)'
-                self._text('ed1', 'Hugging Face model for %s: type or paste owner/name or its link, then Use.' % what, left, y - 6, 13, INK)
-                box = arcade.LRBT(left, W - left - 250, y - 52, y - 20)
-                arcade.draw_rect_filled(box, (250, 251, 254))
-                arcade.draw_rect_outline(box, ACCENT, 2)
-                shown = self.field[-70:] + ('|' if int(time.time() * 2) % 2 else ' ')
-                self._text('ed2', shown, left + 10, y - 42, 14, INK)
-                self._button('use', 'Checking...' if self.edit_busy else 'Use', W - left - 185, y - 36, 110, 32, enabled=not self.edit_busy, small=True)
-                self._button('back', 'Back', W - left - 60, y - 36, 110, 32, primary=False, small=True)
+                L.text(self._t('ed1', 'Hugging Face model for %s: type or paste owner/name or its link, then Use.' % what, 10.5, INK),
+                       left, y - 16)
+                fr = (left, y - 64, right - 228, y - 30)
+                L.glass(*fr, 12, tint=(255, 255, 255, 0.70), edge=8.0, refract=3.0, frost=0.6, shadow=0.18, spread=6.0, drop=2.0, adapt=0.0)
+                L.outline(rounded(*fr, 12), a(ACCENT, 150), 1.5)
+                shown = self.field[-64:] + ('|' if int(time.time() * 2) % 2 else ' ')
+                L.text(self._t('ed2', shown, 12, INK, anchor_y='center'), left + 14, y - 47)
+                self._pill(L, 'use', 'Checking...' if self.edit_busy else 'Use', (right - 216, y - 64, right - 112, y - 30), 'primary',
+                           enabled=not self.edit_busy)
+                self._pill(L, 'back', 'Back', (right - 104, y - 64, right, y - 30))
                 if self.edit_err:
-                    self._text('ed3', '\n'.join(_wrap(self.edit_err, 120)[:2]), left, y - 74, 12, DANGER, width=width - 10)
+                    L.text(self._t('ed3', '\n'.join(_wrap(self.edit_err, 130)[:2]), 9.5, DANGER, width=width), left, y - 84)
             else:
-                self._text('from', 'Downloaded from %s. Every file is checked, a stopped download goes on where it was, and nothing that is already here is '
-                                   'replaced. Anything left out can be installed later in Settings.' % self._hosts(), left, y - 6, 13, MUTED, width=width - 10)
+                t = self._t('from', 'Downloaded from %s. Every file is checked, a stopped download goes on where it was, and nothing that '
+                                    'is already here is replaced. Anything left out can be installed later in Settings.' % self._hosts(),
+                            9.5, MUTED, width=width, anchor_y='top')
+                L.text(t, left, y - 12)
                 rights = ' '.join(dict.fromkeys(st['license'] for c, _n, st in self.needs if not c.startswith('model:') and st.get('license')))
                 made = [st['license'] for c, _n, st in self.needs if c.startswith('model:') and st.get('license')]
-                self._text('rights', rights + ((' ' if rights else '') + 'AI models: ' + ', '.join(made) + '.' if made else ''),
-                           left, y - 52, 11, MUTED, width=width - 10)
+                L.text(self._t('rights', rights + ((' ' if rights else '') + 'AI models: ' + ', '.join(made) + '.' if made else ''),
+                               8, a(MUTED, 200), width=width, anchor_y='top'), left, y - 20 - t.h())
             if self.disk:
-                self._text('disk', self.disk, left, 172, 14, DANGER, bold=True)
+                L.text(self._t('disk', self.disk, 10.5, DANGER, bold=True), left, y0 + 84)
             size = self.chosen_bytes()
-            self._button('go', ('Download %s and start' % fmt_size(size)) if size else 'Start', 700, 112, 340, 50, enabled=not self.edit_busy)
-            self._button('quit', 'Quit', 220, 112, 140, 50, primary=False)
-        elif self.state == 'downloading':
-            p = self.prog
-            frac = min(1, p['done'] / p['total']) if p['total'] else 0
-            self._text('dl', 'Downloading: %s' % p['item'], left, y, 19, INK, bold=True)
-            arcade.draw_rect_filled(arcade.LRBT(left, W - left, y - 62, y - 40), (232, 235, 243))
-            if frac > 0:
-                arcade.draw_rect_filled(arcade.LRBT(left, left + width * frac, y - 62, y - 40), ACCENT)
-            self._text('num', '%d%%   %s of %s%s' % (100 * frac, fmt_size(p['done']), fmt_size(p['total']), self._pace()), left, y - 95, 14, MUTED)
-            self._rows(left, y - 145, width, active=p['item'])
-            self._text('hint', 'You can do something else meanwhile. If you close this window, it goes on from here next time.', left, 172, 13, MUTED)
-            self._button('cancel', 'Pause', W / 2, 112, 160, 50, primary=False)
-        elif self.state == 'preparing':
-            q = self.prep_prog
-            frac = min(1, q.get('core_done', 0) / q['core']) if q.get('core') else 0
-            self._text('pv', 'Preparing her voice (once)', left, y, 19, INK, bold=True)
-            arcade.draw_rect_filled(arcade.LRBT(left, W - left, y - 62, y - 40), (232, 235, 243))
-            if frac > 0:
-                arcade.draw_rect_filled(arcade.LRBT(left, left + width * frac, y - 62, y - 40), ACCENT)
-            self._text('pvn', '%d of %d voice clips' % (q.get('core_done', 0), q.get('core', 0)), left, y - 95, 14, MUTED)
-            self._text('pvh', 'Her clips for the emotions she uses most are turned into voice files once, so her first replies do not wait. '
-                       'The others are prepared later while she is quiet. Skip starts her now.', left, y - 150, 13, MUTED, width=width - 20)
-            self._button('skip', 'Skip', W / 2, 112, 160, 50, primary=False)
+            self._pill(L, 'go', ('Download %s and start' % fmt_size(size)) if size else 'Start', (right - 300, y0 + 26, right, y0 + 70),
+                       'primary', enabled=not self.edit_busy, size=12)
+            self._pill(L, 'quit', 'Quit', (left, y0 + 26, left + 120, y0 + 70), size=11.5)
+        elif self.state in ('downloading', 'preparing'):
+            if self.state == 'downloading':
+                p = self.prog
+                frac = min(1, p['done'] / p['total']) if p['total'] else 0
+                head, item = 'Downloading', p['item']
+                num = '%d%%   ·   %s of %s%s' % (100 * frac, fmt_size(p['done']), fmt_size(p['total']), self._pace())
+                hint = 'You can do something else meanwhile. If you close this window, it goes on from here next time.'
+                button = ('cancel', 'Pause')
+            else:
+                q = self.prep_prog
+                frac = min(1, q.get('core_done', 0) / q['core']) if q.get('core') else 0
+                head, item = 'Preparing her voice', 'once, so her first replies do not wait'
+                num = '%d of %d voice clips' % (q.get('core_done', 0), q.get('core', 0))
+                hint = ('Her clips for the emotions she uses most become voice files now; the others are prepared later while she is '
+                        'quiet. Skip starts her now.')
+                button = ('skip', 'Skip')
+            L.text(self._t('dl', head, 17, INK, display=True, bold=True), left, y)
+            L.text(self.skin.fit('dli', item, 11, MUTED, width - 200), left + self._t('dl', head, 17, INK, display=True, bold=True).w() + 14, y)
+            self._bar(L, left, right, y - 34, frac)
+            L.text(self._t('num', num, 10.5, MUTED), left, y - 64)
+            if self.state == 'downloading':
+                self._rows(L, left, y - 92, width, active=self.prog['item'])
+            L.text(self._t('hint', hint, 9.5, MUTED, width=width - 160), left, y0 + 52)
+            self._pill(L, button[0], button[1], (right - 140, y0 + 26, right, y0 + 70), size=11.5)
         elif self.state == 'done':
-            self._text('ok', 'All set', left, y, 24, INK, bold=True)
-            self._text('ok2', 'Starting Angel Engine...', left, y - 40, 15, MUTED)
+            L.text(self._t('ok', 'All set', 24, INK, display=True, bold=True), left, y - 10)
+            L.text(self._t('ok2', 'Starting Angel Engine...', 12, MUTED), left, y - 40)
+            self._bar(L, left, right, y - 74, 1.0)
         else:
-            self._text('err', 'Some files did not download', left, y, 22, DANGER, bold=True)
+            L.text(self._t('err', 'Some files did not download', 19, DANGER, display=True, bold=True), left, y)
             lines = ['%s: %s' % (p or c, why) for c, p, why in self.report[:6]]
-            self._text('errl', '\n'.join(_wrap(' | '.join(lines), 90)[:7]) or 'Unknown error.', left, y - 36, 13, MUTED, width=width - 20)
-            self._text('errh', 'Check the connection and try again: what arrived is kept and not downloaded twice.', left, y - 200, 14, INK, width=width - 20)
-            self._button('go', 'Try again', W / 2 + 200, 112, 220, 50)
+            t = self._t('errl', '\n'.join(_wrap(' | '.join(lines), 110)[:7]) or 'Unknown error.', 10, MUTED, width=width, anchor_y='top')
+            L.text(t, left, y - 22)
+            L.text(self._t('errh', 'Check the connection and try again: what arrived is kept and not downloaded twice.', 11, INK,
+                           width=width), left, y - 46 - t.h())
+            self._pill(L, 'go', 'Try again', (right - 200, y0 + 26, right, y0 + 70), 'primary', size=12)
             if self.startable:
-                self._button('less', 'Start without the rest', W / 2 - 60, 112, 240, 50, primary=False)
-            self._button('quit', 'Quit', W / 2 - 280, 112, 140, 50, primary=False)
+                self._pill(L, 'less', 'Start without the rest', (right - 430, y0 + 26, right - 212, y0 + 70), size=11)
+            self._pill(L, 'quit', 'Quit', (left, y0 + 26, left + 120, y0 + 70), size=11.5)
+        L.draw()
 
     def _hosts(self):
         """The sites in plain words (a CDN's address says nothing to most people)."""
@@ -357,35 +517,40 @@ class FirstRun(arcade.Window):
         names = list(dict.fromkeys(known.get(h, h) for h in self.hosts))
         return ', '.join(names[:-1]) + ' and ' + names[-1] if len(names) > 1 else (names or ['the sources named in the character'])[0]
 
-    def _rows(self, x, y, width, active=None):
-        """One line per item: a box to tick (the AI parts; her own files are always needed), its name and model, its size or that it is
-        here, and a Change button for her voice and brain. Returns the y below the last one."""
+    def _rows(self, L, x, y, width, active=None):
+        """One row per item, like a Settings row: a switch for the AI parts (her own files are always needed: a dot), its name and
+        model, Quality and Change for her voice and brain, its size or that it is here. Returns the y below the last one."""
         asking = self.state == 'ask'
+        step = 50 if asking else 40
         for cid, name, st in self.needs:
             part = cid[6:] if cid.startswith('model:') else None
             on = self.pick.get(part, True) if part else True
             done = cid in self.finished or not st['missing']
             skipped = part is not None and not on
             ink = MUTED if (done and not asking) or skipped else INK
+            cy = y - step / 2
             if part and asking:
-                box = arcade.XYWH(x + 12, y + 5, 18, 18)
-                arcade.draw_rect_filled(box, ACCENT if on else CARD)
-                arcade.draw_rect_outline(box, ACCENT if on else MUTED, 2)
-                if on:
-                    arcade.draw_line(x + 6, y + 5, x + 10, y, (255, 255, 255), 3)
-                    arcade.draw_line(x + 10, y, x + 18, y + 11, (255, 255, 255), 3)
-                self.buttons['tick_' + part] = (x, y - 8, x + 330, y + 18)
-            self._text('row_' + cid, name, x + 36, y, 15, ink, bold=active == name)
-            if part and st.get('model'):
-                self._text('mod_' + cid, ('Your pick: ' if st.get('custom') else '') + st['model'], x + 36, y - 17, 11, MUTED)
-            if part in CHANGEABLE and asking and not self.editing:
-                self._button('chg_' + part, 'Change', x + width - 150, y + 2, 84, 26, primary=False, small=True)
-            label = 'Here' if done else 'Left out' if skipped else fmt_size(st['bytes'])
-            self._text('size_' + cid, label, x + width, y, 15, ACCENT if done else MUTED, anchor_x='right')
+                self._toggle(L, 'tick_' + part, on, x, cy)
+            else:
+                col = ACCENT if (done or active == name or asking) else a(MUTED, 160)
+                L.fill(rounded(x + 18, cy - 4, x + 26, cy + 4, 4), col)
+            tx = x + 60
+            sub = (('Your pick: ' if st.get('custom') else '') + st['model'] + ('  ·  ' + st['quality'] if st.get('quality') else '')
+                   if part and st.get('model') else '')
             if st.get('warn') and asking:
-                self._text('warn_' + cid, st['warn'][:110], x + 360, y - 17, 11, DANGER)
-            arcade.draw_line(x, y - 26, x + width, y - 26, LINE, 1)
-            y -= 44
+                sub = (sub + '   ' if sub else '') + st['warn']
+            L.text(self._t(('row', cid), name, 12.5, ink, bold=active == name), tx, cy + (4 if sub else -4))
+            if sub:
+                L.text(self.skin.fit(('mod', cid), sub, 9, DANGER if st.get('warn') and asking else MUTED, width - 380), tx, cy - 13)
+            label = 'Here' if done else 'Left out' if skipped else fmt_size(st['bytes'])
+            L.text(self._t(('size', cid), label, 11, ACCENT if done else MUTED, anchor_x='right', anchor_y='center'), x + width, cy)
+            if part in CHANGEABLE and asking and not self.editing:
+                bx = x + width - 92
+                self._pill(L, 'chg_' + part, 'Change', (bx - 82, cy - 13, bx, cy + 13), size=9.5)
+                if st.get('quality') and not st.get('custom'):          # (her voice comes at several precisions: F16 ... Q4_K)
+                    self._pill(L, 'qual_' + part, 'Quality', (bx - 172, cy - 13, bx - 90, cy + 13), size=9.5)
+            L.line(x, y - step, x + width, y - step, a(LINE, 255))
+            y -= step
         return y
 
     def _preset(self):
@@ -424,7 +589,8 @@ class FirstRun(arcade.Window):
     def _refresh(self):
         """The AI rows again (a new pick changes sizes and names); her own rows stay."""
         rows = model_needs()
-        self.needs = [n for n in self.needs if not n[0].startswith('model:')] + rows
+        self.needs = ([n for n in self.needs if _her(n[0])] + rows +           # (same order as before: hers, the AI parts, the music)
+                      [n for n in self.needs if n[0].startswith('music:')])
         for cid, _n, st in rows:
             self.pick.setdefault(cid[6:], bool(st.get('wanted', True)))
         for _c, _n, st in rows:
@@ -448,6 +614,7 @@ class FirstRun(arcade.Window):
 
     # ------------------------------------------------------------------------------------------------ events
     def on_update(self, dt):
+        self.skin.tick(min(dt, 1 / 20), self.hover, self.pressed)
         if self.state == 'error' and self.startable is None:
             self.startable = self.can_start()                # (hashes files: once, not every frame)
         if self.state == 'done' and self.finished_at and time.time() - self.finished_at > 0.7:
@@ -463,8 +630,12 @@ class FirstRun(arcade.Window):
     def on_mouse_motion(self, x, y, dx, dy):
         self.hover = self._hit(x, y)
 
+    def on_mouse_release(self, x, y, button, mods):
+        self.pressed = None
+
     def on_mouse_press(self, x, y, button, mods):
         name = self._hit(x, y)
+        self.pressed = name
         if not name:
             return
         if name == 'go':
@@ -492,6 +663,12 @@ class FirstRun(arcade.Window):
                 self.pick[part] = part in parts
         elif name.startswith('chg_'):
             self._change(name[4:])
+        elif name.startswith('qual_'):
+            try:
+                models.next_quality(name[5:])
+            except Exception as ex:
+                print('(could not change the quality: %s: %s)' % (type(ex).__name__, ex))
+            self._refresh()
         elif name == 'use':
             self._use()
         elif name == 'back':
@@ -560,6 +737,23 @@ def needs_for(cid):
     return out
 
 
+def _her(cid):
+    """A row of the character's own files (not an AI part 'model:...', not the app's menu music 'music:menu')."""
+    return not cid.startswith(('model:', 'music:'))
+
+
+def music_needs():
+    """The app's menu music (Constant Moderato and Aoharu) when it is not here yet: one small row, downloaded with her files. Its being
+    missing alone never opens the window (Settings > Scene > Menu music fetches it too)."""
+    try:
+        from engine.app import menu_music
+        st = menu_music.status()
+    except Exception as ex:
+        print('(could not check the menu music: %s: %s)' % (type(ex).__name__, ex))
+        return []
+    return [('music:menu', 'Menu music (Constant Moderato, Aoharu)', st)] if st and st['missing'] else []
+
+
 def model_needs():
     """The AI models this computer still misses, in the same form; empty when the user turned the question off or a tool runs without them."""
     if os.environ.get('ANGEL_NO_MODELS') == '1':
@@ -573,12 +767,12 @@ def model_needs():
 
 def wants_window(needs):
     """Is anything the user wants missing? (Her own files, or a part they ticked: a part left out does not open the window again.)"""
-    return any(st['missing'] and (not c.startswith('model:') or st.get('wanted', True)) for c, _n, st in needs)
+    return any(st['missing'] and (_her(c) or (c.startswith('model:') and st.get('wanted', True))) for c, _n, st in needs)
 
 
-def run(needs, auto=False):
+def run(needs, auto=False, character=None):
     """Open the window, return True when the app can start (her files are in place), False when the user quit or it failed."""
-    win = FirstRun(needs, auto=auto)
+    win = FirstRun(needs, auto=auto, character=character)
     try:
         arcade.run()
     finally:

@@ -2,6 +2,11 @@
 
 ## What's new in 1.0.1
 
+* **Made for Blue Archive fans first.** Angel Engine starts with Hayase Yuuka and two Blue Archive menu tracks, Constant Moderato and
+  Aoharu (Settings > Scene > Menu music). Characters from other games and creators come later through the Library.
+* **Pick her voice quality:** Full (F16, the default), High (Q8_0), Medium (Q6_K), Smaller (Q5_K) or Smallest (Q4_K), in the first-start
+  window and in Settings > Voice & Mic. Only Full has been checked by ear; the smaller ones download less (down to about half).
+* **A first-start window that looks like the app:** the same glass card, buttons and switches.
 * **Camellia is a Library character, as intended.** 1.0.0 put her files into the app by mistake, so she showed up as already installed
   without her model. Now she comes only from Settings > Library like any other CPM character. If 1.0.0 already put her in your
   characters folder, she stays until you remove her there.

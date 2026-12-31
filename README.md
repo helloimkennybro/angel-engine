@@ -1,9 +1,11 @@
 # Angel Engine
 
 > **Version 1.0.1, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
-> [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`. A fresh install has **limited characters**
-> (Yuuka's two outfits and Camellia, whom you import yourself from her
-> creator's BOOTH page); more come from the CPM catalog.
+> [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`.
+
+**Made for Blue Archive fans first.** Angel Engine starts with Hayase Yuuka (both her outfits ship with the app) and Blue Archive's
+Constant Moderato and Aoharu as its menu music. It will expand to characters from other games and creators later: the Library
+(the CPM catalog) already has Camellia from Wuthering Waves, whose model you get yourself from her creator's BOOTH page.
 
 **Install:** Mac with Apple silicon, macOS 14+: open `AngelEngine-macos-arm64.dmg` and drag the app to Applications. Windows 10/11: run
 `AngelEngine-windows-x64-GPU-Setup.exe` on a PC with an NVIDIA graphics card, else `AngelEngine-windows-x64-CPU-Setup.exe`. The first start shows one window that downloads her files, voice, brain and subtitles (about 10 GB).

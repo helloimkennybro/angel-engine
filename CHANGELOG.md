@@ -2,6 +2,14 @@
 
 ## 1.0.1
 
+- Made for Blue Archive fans first: Blue Archive's Constant Moderato and Aoharu are the app's two menu tracks (Settings > Scene >
+  Menu music). They are downloaded from the Blue Archive wiki with her files (4.4 MB), hash-checked; neither is redistributed by the app.
+- Her voice quality can be picked: Full (F16, the default and the one checked by ear), High (Q8_0), Medium (Q6_K), Smaller (Q5_K) and
+  Smallest (Q4_K), in the first-start window (Quality) and in Settings > Voice & Mic. Each keeps its own prepared voice files; if the
+  picked one isn't downloaded yet, she talks with the one that is.
+- The first-start window has the app's look: the same glass card, buttons, switches, fonts and springs as Settings.
+- The first-start window prepares the voice clips of the character being launched (it used to take the first one listed).
+- A Hugging Face voice repo of .gguf files is explained instead of being called "not an Irodori-TTS model".
 - Camellia no longer ships inside the app: she is installed from Settings > Library (CPM) only. The app and the repository now carry only
   the characters marked as bundled in `engine/pkgmgr/catalog.json` (the two Yuukas), and the first launch copies only those.
 - Installing a character whose files come from a shop zip no longer fails when the zip is found in Downloads.

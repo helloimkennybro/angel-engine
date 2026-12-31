@@ -119,7 +119,7 @@ def _model_installed(entry):
 
 DEFAULTS = {'bubble': True, 'save': True, 'background': True, 'speak': True, 'lecture': False,
             'voice': 1.0, 'music': 1.0, 'follow': True, 'touch': True,
-            'character': None, 'accent': '#4984E8', 'subtitles': 'Both', 'bg_image': '', 'music_file': '',  # selected UI accent
+            'character': None, 'accent': '#4984E8', 'subtitles': 'Both', 'bg_image': '', 'music_file': '', 'menu_track': '',  # selected UI accent
             # Advanced (sliders hold 0..1; SLIDER_RANGE says what that means)
             'glass': True, 'skip_intro': False, 'smooth_edges': False, 'eco': 'auto', 'eco_told': False,
             'frame_rate': 0.78, 'card_speed': 0.29, 'card_stay': 0.2, 'zoom_max': 0.38}
@@ -854,8 +854,94 @@ class AssistantUI(GalleryMixin):
         if missing:
             from engine.pkgmgr import fmt_size
             why = dl['err'] if dl and dl.get('err') else 'Not installed: she answers in text only.'
+            try:
+                from engine.pkgmgr import models
+                other = next((q for q in models.qualities('voice') if q['here'] and not q['picked']), None)
+            except Exception:
+                other = None
+            if other and not (dl and dl.get('err')):
+                why = 'This quality is not downloaded yet; she talks with %s until it is.' % other['label']
             return [('button', 'voice_install', 'Her voice', why, 'Install (%s)' % fmt_size(size), False)]
-        return [('info', 'engine', 'Voice engine', '', f"Irodori-TTS  ·  {self.info.get('voice', 'off')}")]
+        rows = [('info', 'engine', 'Voice engine', '', f"Irodori-TTS  ·  {self.info.get('voice', 'off')}")]
+        try:
+            from engine.pkgmgr import fmt_size, models
+            qs = models.qualities('voice')
+        except Exception:
+            qs = []
+        now = next((q for q in qs if q['picked']), None)
+        if now:
+            rows.append(('button', 'voice_quality', 'Voice quality', 'Her voice model at another precision. Full (F16) is the one checked by '
+                         'ear; the smaller ones download less and may sound a little different. Used from the next launch.',
+                         '%s  ·  %s' % (now['label'], fmt_size(now['size'])), False))
+        return rows
+
+    def _menu_music_label(self):
+        if self.settings.get('music_file'):
+            return 'Your song'
+        dl = getattr(self, '_mdl', None)
+        if dl and dl.get('state') == 'downloading':
+            return 'Downloading...'
+        try:
+            from engine.app import menu_music
+            c = menu_music.pick(self.settings.get('menu_track') or '')
+        except Exception:
+            c = None
+        return (c['name'] + ('' if c['here'] else ' (download)')) if c else 'None'
+
+    def _menu_music_next(self):
+        """Settings > Menu music: the next track (hers, Constant Moderato, Aoharu); one not downloaded yet comes now, then plays."""
+        from engine.app import menu_music
+        dl = getattr(self, '_mdl', None)
+        if dl and dl.get('state') == 'downloading':
+            return
+        cs = menu_music.choices()
+        if not cs:
+            return
+        now = None if self.settings.get('music_file') else menu_music.pick(self.settings.get('menu_track') or '')
+        i = next((k for k, c in enumerate(cs) if now and c['name'] == now['name']), -1)
+        c = cs[(i + 1) % len(cs)]
+        self.settings['music_file'] = ''                 # (picking a menu track ends the user's own song)
+        self.set('menu_track', '' if c.get('own') else c['name'])
+        if c['here']:
+            self.toast('Menu music: %s.' % c['name'])
+            return
+        dl = self._mdl = {'state': 'downloading'}
+        self.toast('Downloading %s from the Blue Archive wiki...' % c['name'], 4)
+
+        def work():
+            try:
+                rep = menu_music.fetch()
+                dl['state'] = 'error' if rep['failed'] or rep['nolink'] else 'done'
+            except Exception as ex:
+                dl['state'], rep = 'error', {'failed': [('', '%s: %s' % (type(ex).__name__, ex))]}
+
+            def done(_dt):
+                if dl['state'] == 'done':
+                    apply = getattr(self.win, 'apply_music', None)
+                    if apply:
+                        apply()
+                    self.toast('Menu music: %s.' % c['name'])
+                else:
+                    self.toast('%s did not download: %s' % (c['name'], (rep.get('failed') or [('', 'unknown')])[0][1][:80]), 5)
+            pyglet.clock.schedule_once(done, 0)          # (the player is touched on the main thread only)
+        threading.Thread(target=work, daemon=True, name='menu-music').start()
+
+    def _voice_quality(self):
+        """Settings > Voice quality: the next precision of her voice model; one that is not here yet is downloaded now."""
+        from engine.pkgmgr import models
+        dl = getattr(self, '_vdl', None)
+        if dl and dl['state'] == 'downloading':
+            self.toast('Her voice is downloading: wait for it, or pause it first.')
+            return
+        label = models.next_quality('voice')
+        self._vneed = None
+        if not label:
+            return
+        if self._voice_need()[1]:
+            self._voice_install()
+            self.toast('Downloading her voice at %s. She keeps the one she has until then.' % label, 5)
+        else:
+            self.toast('Her voice at %s: used from the next launch.' % label, 5)
 
     def _voice_install(self):
         """Download her voice (and, on the GPU version, its graphics-card runtime) in a thread; then start it without a restart."""
@@ -901,6 +987,9 @@ class AssistantUI(GalleryMixin):
     def _voice_installed(self):
         dl = getattr(self, '_vdl', None)
         if not dl or dl['state'] != 'done':
+            return
+        if getattr(self.win, 'voice', None) is not None:          # (she already talks: another precision was downloaded)
+            self.toast('Her voice is downloaded: it is used from the next launch.', 5)
             return
         start = getattr(self.win, 'start_voice', None)
         self.toast('Her voice is installed.' + (' She is warming it up.' if start and start() else ' It starts with the next launch.'), 5)
@@ -1929,9 +2018,11 @@ class AssistantUI(GalleryMixin):
                  os.path.basename(self.settings.get('bg_image') or '') or 'Choose...', False),
                 ('button', 'bg_reset', 'Her room', 'Go back to the room behind her.', 'Use room', False),
                 ('toggle', 'background', 'Show background', 'Picture or room behind her (B).'),
-                ('button', 'music_file', 'Music', 'Pick a song to loop under everything.',
+                ('button', 'menu_music', 'Menu music', 'The track under everything: hers, or the Blue Archive themes Constant Moderato and '
+                 'Aoharu (downloaded the first time you pick one).', self._menu_music_label(), False),
+                ('button', 'music_file', 'Your own song', 'Pick a song of yours to loop instead.',
                  os.path.basename(self.settings.get('music_file') or '') or 'Choose...', False),
-                ('button', 'music_reset', 'Her music', 'Go back to her own track.', 'Use default', False),
+                ('button', 'music_reset', 'Default music', 'Go back to her own track (or the first Blue Archive theme).', 'Use default', False),
                 ('slider', 'music', 'Music volume', 'It dips while she talks.')],
             'Advanced': [
                 ('button', 'eco', 'Eco mode', 'For slower computers: 30 fps, flat panels, the small translator, a smaller brain window.  Now: ' + eco.describe(self.settings),
@@ -2519,7 +2610,10 @@ class AssistantUI(GalleryMixin):
             pick.pick_file('audio', 'Choose a song',
                            lambda path: path and (self.set('music_file', path), self.toast('Music set.')))
         elif name == 'btn:music_reset':
+            self.settings['menu_track'] = ''
             self.set('music_file', '')
+        elif name == 'btn:menu_music':
+            self._menu_music_next()
             self.toast('Her own music.')
         elif name == 'btn:update':
             u = self.updater
@@ -2536,6 +2630,8 @@ class AssistantUI(GalleryMixin):
                         pass
         elif name == 'btn:voice_install':
             self._voice_install()
+        elif name == 'btn:voice_quality':
+            self._voice_quality()
         elif name == 'btn:eco':
             self.set('eco', eco.next_mode(self.settings))
             self.toast('Eco mode: ' + eco.describe(self.settings))

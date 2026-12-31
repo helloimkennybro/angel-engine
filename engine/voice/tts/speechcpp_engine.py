@@ -54,7 +54,9 @@ def _find_exe():
 EXE = _find_exe()
 GGUF_DIR = os.path.join(MODELS, 'Irodori-TTS-v4.1-Small-MF-GGUF')
 GGUF = os.environ.get('ANGEL_VOICE_GGUF') or os.path.join(GGUF_DIR, 'Irodori-TTS-866M-MF-v4.1-F16.gguf')
-VOICES = os.path.join(GGUF_DIR, 'voices')
+# Her clips' voice files are made by this model's own encoder, so each precision keeps its own (F16, the default, keeps 'voices').
+_Q = os.path.splitext(os.path.basename(GGUF))[0].rsplit('-', 1)[-1]
+VOICES = os.path.join(GGUF_DIR, 'voices' if _Q.upper() == 'F16' else 'voices-' + _Q)
 ENV = dict(os.environ, SPEECH_NO_UPDATE_CHECK='1')
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0       # CREATE_NO_WINDOW: no console flashing up on Windows
 

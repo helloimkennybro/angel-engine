@@ -42,11 +42,17 @@ SPEECH_BUILDS = [(MAC, 'speech-0.20.3-macos-arm64-metal.zip', '5e572f8b8fa0c000a
 # on a real graphics card is not measured yet. The Windows and Linux builds stay listed here for when they are.
 SPEECH_SYSTEMS = [MAC]
 TORCH_VOICE = {'engine': 'torch'}
+# The same voice model at other precisions, from the same repo and commit: the user picks one in setup (Quality) or Settings. F16 is
+# the default and the only one approved by ear (2026-12-30 blind A/B); the smaller ones are smaller downloads, not checked by ear.
+VOICE_QUALITIES = [('Irodori-TTS-866M-MF-v4.1-F16.gguf', 'Full (F16)'), ('Irodori-TTS-866M-MF-v4.1-Q8_0.gguf', 'High (Q8_0)'),
+                   ('Irodori-TTS-866M-MF-v4.1-Q6_K.gguf', 'Medium (Q6_K)'), ('Irodori-TTS-866M-MF-v4.1-Q5_K.gguf', 'Smaller (Q5_K)'),
+                   ('Irodori-TTS-866M-MF-v4.1-Q4_K.gguf', 'Smallest (Q4_K)')]
 
 # (id, part, label, root, folder, repo, revision, files, platforms, licence, (min GB of memory, max GB) or None[, extra keys])
 PACKS = [
     ('voice-gguf', 'voice', 'Her voice', 'engine', 'Irodori-TTS-v4.1-Small-MF-GGUF', 'sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF',
-     '9db7da1bec3d1069ef8e29732e0497be60c7b047', ['Irodori-TTS-866M-MF-v4.1-F16.gguf'], SPEECH_SYSTEMS, 'MIT', None, {'engine': 'speechcpp'}),
+     '9db7da1bec3d1069ef8e29732e0497be60c7b047', ['Irodori-TTS-866M-MF-v4.1-F16.gguf'], SPEECH_SYSTEMS, 'MIT', None,
+     {'engine': 'speechcpp', 'variants': VOICE_QUALITIES}),
     ('voice', 'voice', 'Her voice', 'engine', 'Irodori-TTS-v4.1-Small-MF', 'Aratako/Irodori-TTS-v4.1-Small-MF',
      'ccc78f5d480b6e51b69b2d5042a14c4da04fea6e', ['model.safetensors', 'tokenizer/tokenizer.json', 'tokenizer/tokenizer_config.json', 'README.md'], ALL, 'MIT', None,
      TORCH_VOICE),
@@ -98,17 +104,21 @@ def torch_cuda():
 
 def one(pack):
     pid, part, label, root, folder, repo, rev, names, platforms, licence, ram = pack[:11]
-    extra = pack[11] if len(pack) > 11 else {}
+    extra = dict(pack[11]) if len(pack) > 11 else {}
     listed = {s['rfilename']: s for s in json.loads(get('%s/api/models/%s/revision/%s?blobs=true' % (HF, repo, rev)))['siblings']}
-    files = []
-    for name in names:
+
+    def entry(name):
         info, url = listed[name], '%s/%s/resolve/%s/%s' % (HF, repo, rev, name)
         sha = (info.get('lfs') or {}).get('sha256')
         if not sha:
             data = get(url)
             assert len(data) == info['size'], name
             sha = hashlib.sha256(data).hexdigest()
-        files.append({'path': name, 'url': url, 'size': info['size'], 'sha256': sha})
+        return {'path': name, 'url': url, 'size': info['size'], 'sha256': sha}
+    files = [entry(name) for name in names]
+    if extra.get('variants'):                      # [(file, label)]: the first is the default (the one in files)
+        extra['variants'] = [{'label': label, 'file': entry(name)} for name, label in extra['variants']]
+        assert extra['variants'][0]['file'] == files[0]
     out = {'id': pid, 'part': part, 'label': label, 'root': root, 'folder': folder, 'page': '%s/%s' % (HF, repo), 'license': licence,
            'platforms': platforms, 'files': files}
     if ram:

@@ -574,9 +574,9 @@ class Viewer(arcade.Window):
         if self.ui:
             for key in ('background', 'music', 'voice'):          # saved settings
                 self.setting(key, self.ui.settings[key])
-            for key in ('bg_image', 'music_file'):
-                if self.ui.settings.get(key):
-                    self.setting(key, self.ui.settings[key])
+            if self.ui.settings.get('bg_image'):
+                self.setting('bg_image', self.ui.settings['bg_image'])
+            self.apply_music()
             for key in ('frame_rate', 'zoom_max', 'glass', 'skip_intro'):      # Settings > Advanced
                 self.setting(key, self.ui.settings[key])
             self.apply_eco(first=True)
@@ -1214,6 +1214,25 @@ class Viewer(arcade.Window):
             return
         self.voice.transcribe(audio16k, self.heard.put)
 
+    def apply_music(self):
+        """Loop the track the settings ask for: the user's own song (music_file), else the menu track picked in Settings > Scene
+        (menu_track: '' = the character's own, or the app's first Blue Archive theme that is downloaded). Nothing changes when it is
+        already playing."""
+        if not self.audio:
+            return
+        from engine.app import menu_music
+        s = self.ui.settings if self.ui else {}
+        path = s.get('music_file') or ''
+        if not (path and os.path.isfile(path)):
+            try:
+                c = menu_music.pick(s.get('menu_track') or '')
+            except Exception as ex:                      # an unreadable list must not stop the music she already has
+                print('(menu music: %s: %s)' % (type(ex).__name__, ex))
+                c = None
+            path = c['path'] if c and c['here'] else ''
+        if path and path != self.audio.wanted:
+            self.audio.set_music(path)
+
     def setting(self, key, value):
         if key == 'music' and self.audio:
             self.audio.music_gain = value
@@ -1230,8 +1249,8 @@ class Viewer(arcade.Window):
                     self.model.custom_bg = True
                 except Exception:
                     self.bg_tex = None
-        elif key == 'music_file' and self.audio:
-            self.audio.set_music(value or '')
+        elif key in ('music_file', 'menu_track'):
+            self.apply_music()
         elif key == 'fullscreen':
             self.set_fullscreen(bool(value))
         elif key == 'lecture':
@@ -1296,6 +1315,7 @@ class Viewer(arcade.Window):
             self.audio.close()
             self.audio = Audio()
             self.audio.music_gain, self.audio.voice_gain = gains
+        self.apply_music()                           # (her own song, or the menu track picked in Settings, stays)
         self.ctrl.audio = self.audio
         if self.voice is not None:
             if new.cfg.get('voice') == old_voice:

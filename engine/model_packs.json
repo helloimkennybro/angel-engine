@@ -20,7 +20,54 @@
      "sha256": "e237dc3eefe469b8bba87872beacf12fb7fe00dbdf85767edca8ec04ab910d13"
     }
    ],
-   "engine": "speechcpp"
+   "engine": "speechcpp",
+   "variants": [
+    {
+     "label": "Full (F16)",
+     "file": {
+      "path": "Irodori-TTS-866M-MF-v4.1-F16.gguf",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-F16.gguf",
+      "size": 1920321792,
+      "sha256": "e237dc3eefe469b8bba87872beacf12fb7fe00dbdf85767edca8ec04ab910d13"
+     }
+    },
+    {
+     "label": "High (Q8_0)",
+     "file": {
+      "path": "Irodori-TTS-866M-MF-v4.1-Q8_0.gguf",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf",
+      "size": 1207133984,
+      "sha256": "2d161b0bbcd74f906f6b07e03d031075f8ae916db1b8bd4daf16cb37b451086a"
+     }
+    },
+    {
+     "label": "Medium (Q6_K)",
+     "file": {
+      "path": "Irodori-TTS-866M-MF-v4.1-Q6_K.gguf",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-Q6_K.gguf",
+      "size": 1040893024,
+      "sha256": "2feadbb66d5c053cf7fddcd02514b2339c79af4afa38aa00357d9aa6dff0ff96"
+     }
+    },
+    {
+     "label": "Smaller (Q5_K)",
+     "file": {
+      "path": "Irodori-TTS-866M-MF-v4.1-Q5_K.gguf",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-Q5_K.gguf",
+      "size": 949728032,
+      "sha256": "9f5516a00afc6411d5e9cd825fccc8cf00ce4157f973f6657ebb2f9e04eacf60"
+     }
+    },
+    {
+     "label": "Smallest (Q4_K)",
+     "file": {
+      "path": "Irodori-TTS-866M-MF-v4.1-Q4_K.gguf",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-Q4_K.gguf",
+      "size": 863926048,
+      "sha256": "1913bf74000a3300c703eb91c985a4e5c4d7a2bbeb0cc7fe07d1583c4fea9729"
+     }
+    }
+   ]
   },
   {
    "id": "voice",

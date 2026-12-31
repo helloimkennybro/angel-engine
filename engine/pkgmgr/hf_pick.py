@@ -112,6 +112,9 @@ def resolve(text, part, system, ram_gb=0):
     name = repo.split('/', 1)[1]
     if part == 'voice':
         if 'model.safetensors' not in sib or 'tokenizer/tokenizer_config.json' not in sib:
+            if any(n.lower().endswith('.gguf') for n in names):
+                raise PackageError('%s is a .gguf voice: here a voice is picked as an Irodori-TTS checkpoint (model.safetensors + '
+                                   'tokenizer/). Her own voice model in other sizes is under Quality.' % repo)
             raise PackageError('%s is not an Irodori-TTS voice model (it needs model.safetensors and tokenizer/).' % repo)
         keep = ['model.safetensors'] + [n for n in names if n.startswith('tokenizer/')] + [n for n in ('config.json', 'README.md') if n in sib]
         pack.update(label='Her voice (%s)' % name, folder='voice-models/' + repo.replace('/', '--'))

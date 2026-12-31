@@ -88,6 +88,50 @@ def set_custom(part, pack):
             save_config(cfg)
 
 
+def quality(pack_id):
+    """The file the user picked for a pack listed at several precisions (her voice: F16 ... Q4_K), or '' for its default."""
+    return str((choices().get('quality') or {}).get(pack_id) or '')
+
+
+def set_quality(pack_id, path):
+    """Pick one of a pack's precisions ('' or its default file: back to the default)."""
+    q = dict(choices().get('quality') or {})
+    if path:
+        q[pack_id] = path
+    else:
+        q.pop(pack_id, None)
+    save_choices(quality=q)
+
+
+def _variant(p):
+    """The pack with the file of the precision the user picked (an unknown pick counts as the default)."""
+    picked = quality(p['id'])
+    v = next((v for v in p.get('variants') or () if v['file']['path'] == picked), None)
+    return dict(p, files=[v['file']], quality=v['label']) if v else dict(p, quality=p['variants'][0]['label'])
+
+
+def qualities(part='voice'):
+    """[{'path', 'label', 'size', 'here', 'picked'}] for this computer's pack of `part` that comes at several precisions, or []
+    (none listed here, or the user picked their own model)."""
+    main = next((p for p in packs() if p['part'] == part and p.get('variants') and not p.get('custom')), None)
+    if main is None:
+        return []
+    root, now = folder(main), main['files'][0]['path']
+    return [{'pack': main['id'], 'path': v['file']['path'], 'label': v['label'], 'size': v['file']['size'], 'picked': v['file']['path'] == now,
+             'here': os.path.isfile(os.path.join(root, *v['file']['path'].split('/')))} for v in main['variants']]
+
+
+def next_quality(part='voice'):
+    """Switch `part` to its next precision (after the last, back to the first); returns the new one's label, or '' if it has none."""
+    qs = qualities(part)
+    if not qs:
+        return ''
+    i = next((k for k, q in enumerate(qs) if q['picked']), 0)
+    q = qs[(i + 1) % len(qs)]
+    set_quality(q['pack'], '' if (i + 1) % len(qs) == 0 else q['path'])
+    return q['label']
+
+
 def voice_model_file():
     """Her voice checkpoint: the default Irodori-TTS, or the Hugging Face one the user picked."""
     for p in packs():
@@ -107,6 +151,10 @@ def voice_files():
         return [voice_model_file(), os.path.join(paths.MODELS, 'Semantic-DACVAE-Japanese-32dim', 'weights.pth')]
     gguf = next((os.path.join(folder(p), p['files'][0]['path']) for p in packs() if p['id'] == 'voice-gguf'),
                 os.path.join(paths.MODELS, 'Irodori-TTS-v4.1-Small-MF-GGUF', 'Irodori-TTS-866M-MF-v4.1-F16.gguf'))
+    if not os.path.isfile(gguf):                     # the picked precision is not downloaded (yet): one that is here keeps her talking
+        here = [q for q in qualities('voice') if q['here']]
+        if here:
+            gguf = os.path.join(os.path.dirname(gguf), here[0]['path'])
     return [gguf, speech_exe() or os.path.join(paths.MODELS, 'speech.cpp-0.20.3', 'bin', 'READY')]
 
 
@@ -165,7 +213,7 @@ def packs(system=None, ram_gb=None):
             have, (lo, hi) = nvidia_driver()[1], p['driver']
             if have < lo or (hi and have >= hi):
                 continue
-        out.append(p)
+        out.append(_variant(p) if p.get('variants') else p)
     for part, mine in custom.items():
         if isinstance(mine, dict) and system in mine.get('platforms', ()) and mine.get('files'):
             out = [p for p in out if p['part'] != part or (part == 'voice' and p['id'] != 'voice')] + [mine]
@@ -227,7 +275,7 @@ def needs(everything=False):
             'hosts': sorted({urllib.parse.urlparse(f['url']).netloc for f in files}),
             'license': ', '.join('%s (%s)' % (p['page'].split('huggingface.co/', 1)[-1], p['license']) for p, fs in mine if fs),
             'wanted': want, 'model': main['page'].split('huggingface.co/', 1)[-1] if 'huggingface.co/' in main['page'] else main['label'],
-            'custom': bool(main.get('custom')), 'warn': main.get('warn', '')}))
+            'custom': bool(main.get('custom')), 'warn': main.get('warn', ''), 'quality': main.get('quality', '')}))
     return out
 
 
