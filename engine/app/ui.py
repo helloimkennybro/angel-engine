@@ -870,8 +870,7 @@ class AssistantUI(GalleryMixin):
             qs = []
         now = next((q for q in qs if q['picked']), None)
         if now:
-            rows.append(('button', 'voice_quality', 'Voice quality', 'Her voice model at another precision. Full (F16) is the one checked by '
-                         'ear; the smaller ones download less and may sound a little different. Used from the next launch.',
+            rows.append(('button', 'voice_quality', 'Voice quality', 'A smaller download sounds a little less exact.',
                          '%s  ·  %s' % (now['label'], fmt_size(now['size'])), False))
         return rows
 
@@ -2018,11 +2017,10 @@ class AssistantUI(GalleryMixin):
                  os.path.basename(self.settings.get('bg_image') or '') or 'Choose...', False),
                 ('button', 'bg_reset', 'Her room', 'Go back to the room behind her.', 'Use room', False),
                 ('toggle', 'background', 'Show background', 'Picture or room behind her (B).'),
-                ('button', 'menu_music', 'Menu music', 'The track under everything: hers, or the Blue Archive themes Constant Moderato and '
-                 'Aoharu (downloaded the first time you pick one).', self._menu_music_label(), False),
+                ('button', 'menu_music', 'Menu music', 'Hers, or Constant Moderato and Aoharu.', self._menu_music_label(), False),
                 ('button', 'music_file', 'Your own song', 'Pick a song of yours to loop instead.',
                  os.path.basename(self.settings.get('music_file') or '') or 'Choose...', False),
-                ('button', 'music_reset', 'Default music', 'Go back to her own track (or the first Blue Archive theme).', 'Use default', False),
+                ('button', 'music_reset', 'Default music', 'Go back to her own track.', 'Use default', False),
                 ('slider', 'music', 'Music volume', 'It dips while she talks.')],
             'Advanced': [
                 ('button', 'eco', 'Eco mode', 'For slower computers: 30 fps, flat panels, the small translator, a smaller brain window.  Now: ' + eco.describe(self.settings),

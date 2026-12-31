@@ -122,7 +122,7 @@ def watch(_dt):
         if 'spoken' in seen and 'english' in seen and 'shot2' not in first:
             capture('installed_2_reply')
             mark('shot2', 'done')
-            pyglet.clock.schedule_once(lambda _d: win.close(), 1.0)
+            settings_tour()
             return
     if win.llm.error:
         mark('llm_error', 'brain error:', win.llm.error)
@@ -141,6 +141,23 @@ def watch(_dt):
         diagnose()
         return win.close()
     pyglet.clock.schedule_once(watch, 0.25)
+
+
+def settings_tour():
+    """Settings as a user opens it: Scene (menu music) and Voice & Mic (voice quality), one picture each; then close."""
+    say('music playing:', os.path.basename(getattr(win.audio, 'wanted', '') or '') or None)
+    steps = [('Scene', 'installed_3_scene'), ('Voice & Mic', 'installed_4_voice')]
+
+    def step(_dt, i=0):
+        if i:
+            capture(steps[i - 1][1])
+        if i == len(steps):
+            win.ui.modal_open = False
+            pyglet.clock.schedule_once(lambda _d: win.close(), 1.0)
+            return
+        win.ui.modal_open, win.ui.section = True, steps[i][0]
+        pyglet.clock.schedule_once(lambda d: step(d, i + 1), 1.5)
+    step(0)
 
 
 def diagnose():
