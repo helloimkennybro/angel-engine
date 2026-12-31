@@ -18,6 +18,8 @@ ap.add_argument('--shots', required=True)
 ap.add_argument('--minutes', type=float, default=10)
 ap.add_argument('--loud', action='store_true', help='let the sound out of the speakers')
 ap.add_argument('--lecture', action='store_true', help='test lecture mode')
+ap.add_argument('--texting', action='store_true', help='after the first reply, text her in her messenger dock (MomoTalk): she must answer '
+                'in bubbles without speaking')
 ap.add_argument('--follow-up', type=float, default=0, help='send a second message this many seconds after the first reply (timed too)')
 args = ap.parse_args()
 assert os.environ.get('ANGEL_HOME'), 'set ANGEL_HOME to a throw-away folder first'
@@ -129,6 +131,7 @@ def watch(_dt):
         mark('voice', 'voice ready:', {k: win.voice.info.get(k) for k in ('device', 'load_s', 'warm_s')})
     if win.voice is not None and win.voice.proc.poll() is not None:
         say('FAIL the voice process ended with', win.voice.proc.returncode)
+        diagnose()
         return win.close()
     if win.llm.connected:
         mark('brain', 'brain ready:', win.llm.config.get('backend'), win.llm.config.get('repo_id'))
@@ -172,7 +175,9 @@ def watch(_dt):
         if 'spoken' in seen and 'english' in seen and 'shot2' not in first:
             capture('installed_2_reply')
             mark('shot2', 'done')
-            if args.follow_up:
+            if args.texting:
+                pyglet.clock.schedule_once(lambda _d: texting(), 3.0)
+            elif args.follow_up:
                 pyglet.clock.schedule_once(lambda _d: follow_up(), args.follow_up)
             else:
                 settings_tour()
@@ -215,6 +220,80 @@ def follow_up():
             say('FAIL no follow-up reply in 2 min')
             seen.pop('reply', None)
             win.close()
+        else:
+            pyglet.clock.schedule_once(check, 0.25)
+    pyglet.clock.schedule_once(check, 0.25)
+
+
+def texting():
+    """Her messenger dock, as a user uses it: open it from its button, type, Enter. Her answer must come back as a text (in the
+    dock's bubbles), with no voice request made for it."""
+    ui = win.ui
+    docks = ui.docks()
+    if not docks:
+        say('FAIL she has no dock')
+        seen.pop('reply', None)
+        return win.close()
+    ui.click('dockbtn:' + docks[0].id, 0)
+    d = ui.open_dock()
+    before = len((ui.cur or {'messages': []})['messages'])
+    voiced = set(win.voice.requests) | set(win.voice.stats)
+    d.input.set('今日の予定、教えて')
+    d.enter()
+    sent = time.monotonic()
+    say('text sent in', d.title)
+
+    def check(_dt):
+        msgs = (ui.cur or {'messages': []})['messages']
+        got = [m for m in msgs[before:] if m['who'] == 'yuuka' and m.get('text')]
+        if got and time.monotonic() - sent > 1.0:
+            new_voice = (set(win.voice.requests) | set(win.voice.stats)) - voiced
+            m = got[-1]
+            say('text reply after %.1f s (%d bubbles): %s' % (time.monotonic() - sent, len(m.get('raw', '').splitlines()) or 1, m['text']))
+            if m.get('via') != 'text' or new_voice:
+                say('FAIL the text reply was %s, voice requests %s' % (m.get('via'), sorted(new_voice)))
+                seen.pop('reply', None)
+            capture('installed_5_texting')
+            pyglet.clock.schedule_once(lambda _d: ledger(), 1.0)
+        elif time.monotonic() - sent > 120:
+            say('FAIL no text reply in 2 min')
+            seen.pop('reply', None)
+            win.close()
+        else:
+            pyglet.clock.schedule_once(check, 0.25)
+    pyglet.clock.schedule_once(check, 0.25)
+
+
+def ledger():
+    """Her second dock, if she has one (Yuuka's ledger): one expense, and her comment on it must be spoken by her voice."""
+    ui = win.ui
+    docks = [d for d in ui.docks() if d.kind == 'ledger']
+    if not docks:
+        return settings_tour()
+    ui.click('dockbtn:' + docks[0].id, 0)
+    d = ui.open_dock()
+    before = set(win.voice.requests) | set(win.voice.stats)
+    d.amount.set('1500')
+    d.note.set('Installed test')
+    d.add()
+    added = time.monotonic()
+    say('ledger entry added; she says:', d.said)
+
+    def check(_dt):
+        new = [r for r in win.voice.stats if r not in before]
+        if new:
+            st = win.voice.stats[new[-1]]
+            say('ledger line spoken: first sound after %.2f s' % st.get('first_chunk_s', -1) if st.get('op') == 'done' else 'FAIL ledger line: %s' % st)
+            if st.get('op') != 'done':
+                seen.pop('reply', None)
+            d.entries = [e for e in d.entries if e.get('note') != 'Installed test']
+            d._save()
+            capture('installed_6_ledger')
+            pyglet.clock.schedule_once(lambda _d: settings_tour(), 1.0)
+        elif time.monotonic() - added > 30:
+            say('FAIL her ledger line was not spoken in 30 s')
+            seen.pop('reply', None)
+            settings_tour()
         else:
             pyglet.clock.schedule_once(check, 0.25)
     pyglet.clock.schedule_once(check, 0.25)

@@ -66,6 +66,7 @@ class GalleryMixin:
         self.lib_scroll = 0.0
         self.lib_rect = (0, 0, 0, 0)
         self.lib_filter = 'all'
+        self.lib_category = ''                       # '' = every category
         self.lib_confirm = ('', 0.0)
         self.lib_cache = (None, [])
         self.lib_seen = {}
@@ -191,9 +192,9 @@ class GalleryMixin:
 
     def _lib_items(self):
         pm = self.pkgs
-        sig = (pm.version, self.lib_search.text, self.lib_filter, self.settings.get('character'))
+        sig = (pm.version, self.lib_search.text, self.lib_filter, self.lib_category, self.settings.get('character'))
         if self.lib_cache[0] != sig:
-            self.lib_cache = (sig, pm.search(self.lib_search.text, self.lib_filter))
+            self.lib_cache = (sig, pm.search(self.lib_search.text, self.lib_filter, self.lib_category))
         return self.lib_cache[1]
 
     def _library(self, L, x0, x1, top, bottom, p):
@@ -229,6 +230,20 @@ class GalleryMixin:
         self.lib_search.draw(L, sb[0] + 30, sb[1] + 2, sb[2] - 8, sb[3] - 2, p)
         self.hit(sb, 'lib:field', 'text')
         top -= row_h + 10
+        cats = pm.categories()
+        if len(cats) > 1 or self.lib_category:       # the categories, as one row of pills (the game or series she is from)
+            if self.lib_category and self.lib_category not in cats:
+                self.lib_category = ''
+            cx = x0
+            for cat in [''] + cats:
+                label = cat or 'Every category'
+                w = 22 + 6.0 * len(label)
+                if cx + w > x1:
+                    break
+                self._pill(L, (cx, top - 24, cx + w, top), label, 'lib:cat:' + cat,
+                           'primary' if self.lib_category == cat else 'soft', p, 8.5)
+                cx += w + 6
+            top -= 34
         items = self._lib_items()
         msg = pm.catalog_message if pm.catalog_state in ('error', 'loading') else ''
         n_inst = sum(1 for e in items if e['installed'])
@@ -342,6 +357,8 @@ class GalleryMixin:
         kind, _, arg = act.partition(':')
         if kind == 'filter':
             self.lib_filter, self.lib_scroll = arg, 0.0
+        elif kind == 'cat':
+            self.lib_category, self.lib_scroll = arg, 0.0
         elif kind == 'field':
             self.lib_search.focus, self.lib_search.all, self.lib_search.t0 = True, False, time.perf_counter()
         elif kind == 'refresh':

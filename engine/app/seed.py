@@ -21,6 +21,34 @@ def _bundled_ids():
         return set()
 
 
+NEW_SECTIONS = ('theme', 'docks')                  # sections a newer app version added to its characters (1.2: her colours, her docks)
+
+
+def _add_new_sections(shipped, target):
+    """An update for a character the user already has: the sections in NEW_SECTIONS that the shipped character.json has and the
+    user's does not are added to the user's file. Nothing they have is changed (Studio edits stay theirs). 1 if the file was updated."""
+    try:
+        with open(shipped, encoding='utf-8') as f:
+            new = json.load(f)
+        with open(target, encoding='utf-8') as f:
+            raw = f.read()
+        mine = json.loads(raw)
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(mine, dict) or not isinstance(new, dict) or not ('rig' in mine or 'extends' in mine):
+        return 0                                         # (not a character definition: left alone)
+    add = {k: new[k] for k in NEW_SECTIONS if k in new and k not in mine}
+    if not add:
+        return 0
+    mine.update(add)
+    indent = 1 if raw.startswith('{\n "') else 2
+    with open(target + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(mine, f, ensure_ascii=False, indent=indent)
+        f.write('\n')
+    os.replace(target + '.tmp', target)
+    return 1
+
+
 def seed_home():
     """Copy the shipped character files that the user's folder does not have yet. Returns how many files were copied (0 = nothing to do)."""
     if not paths.HOME:
@@ -41,6 +69,8 @@ def seed_home():
                 continue
             target = os.path.join(target_dir, name)
             if os.path.exists(target):
+                if name == 'character.json':
+                    copied += _add_new_sections(os.path.join(root, name), target)
                 continue
             os.makedirs(target_dir, exist_ok=True)
             shutil.copy2(os.path.join(root, name), target)

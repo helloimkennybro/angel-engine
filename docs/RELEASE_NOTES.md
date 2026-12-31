@@ -1,21 +1,23 @@
-# Angel Engine 1.0.1
+# Angel Engine 1.2.0
 
-## What's new in 1.0.1
+## What's new in 1.2.0
 
-* **Made for Blue Archive fans first.** Angel Engine starts with Hayase Yuuka and two Blue Archive menu tracks, Constant Moderato and
-  Aoharu (Settings > Scene > Menu music). Characters from other games and creators come later through the Library.
-* **Pick her voice quality:** Full (F16, the default), High (Q8_0), Medium (Q6_K), Smaller (Q5_K) or Smallest (Q4_K), in the first-start
-  window and in Settings > Voice & Mic. Only Full has been checked by ear; the smaller ones download less (down to about half).
-* **A first-start window that looks like the app:** the same glass card, buttons and switches.
-* **Faster replies on every launch after the first:** her first word after about 1 s instead of 5-10 s on a 16 GB Mac (a background
-  check of her voice that only wrote logs is off).
-* **Camellia is a Library character, as intended.** 1.0.0 put her files into the app by mistake, so she showed up as already installed
-  without her model. Now she comes only from Settings > Library like any other CPM character. If 1.0.0 already put her in your
-  characters folder, she stays until you remove her there.
-* **Installing Camellia from the Library works.** It used to stop with an error twice: once because her package named a voice file
-  she doesn't have, and once when her BOOTH zip was found in Downloads.
-* **Licence:** Angel Engine is now under the MIT licence. The `ffmpeg` program inside the apps comes with its GPL licence texts and
-  source links (`docs/third_party/ffmpeg/`).
+* **Docks: little apps that belong to her.** Round buttons under the gear open a panel beside her. Yuuka has two:
+  * **MomoTalk.** Text her like in Blue Archive: she texts back in short bubbles and doesn't say it out loud. Same conversation as the chat.
+  * **Seminar Ledger.** She is Seminar's treasurer: write down what you spent, see the month against her budget, and hear what she
+    thinks of it (in her own voice).
+* **Her colours.** The app takes her accent colour and changes with her: blue for Yuuka, violet for Pajama Yuuka. Pick your own in
+  Settings > Appearance any time; the first swatch goes back to hers.
+* **Categories in the Library.** Characters are sorted by where they are from (Blue Archive, Wuthering Waves, Original...).
+* **Made for Blue Archive fans first.** Yuuka and two Blue Archive menu tracks, Constant Moderato and Aoharu (Settings > Scene > Menu
+  music). Characters from other games and creators come through the Library.
+* **Pick her voice quality:** Full (F16, the default), High, Medium, Smaller or Smallest, in the first-start window and in Settings >
+  Voice & Mic. Only Full has been checked by ear; the smaller ones download less (down to about half).
+* **A first-start window that looks like the app.**
+* **Faster replies after the first launch:** her first word after about 1 s instead of 5-10 s on a 16 GB Mac.
+* **Camellia is a Library character, as intended**, and installing her works (it stopped with an error before).
+* **Windows:** her voice no longer hangs at start on some PCs.
+* **Licence:** MIT. The `ffmpeg` program inside the apps comes with its GPL licence texts and source links (`docs/third_party/ffmpeg/`).
 
 
 > **A fan project, made for fun.** It still has rough edges (see Known problems). Your chats and settings live in the Angel Engine folder,

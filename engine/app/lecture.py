@@ -119,3 +119,22 @@ def repeats(line, said, threshold=0.6):
     if len(mine) < 7 or not said:
         return False
     return len(mine & _bigrams(said)) / len(mine) >= threshold
+
+
+TEXTING_STYLE = ("This was sent as a text message in a phone messenger, not said out loud: answer the way you would text back, in one to three "
+                 "short lines (each line becomes its own chat bubble), casual and quick, no stage directions. Every line keeps the same "
+                 "format: [emotion level] Japanese ⟨⟩ English.")
+
+
+def texting_style(cfg=None):
+    """The texting instruction for a message typed in a messenger dock. A character's dock may add to it ("hint"): MomoTalk is
+    Blue Archive's messenger, so hers says she is on MomoTalk."""
+    from engine.llm import translator
+    style = TEXTING_STYLE
+    for dock in (cfg or {}).get('docks') or []:
+        if isinstance(dock, dict) and dock.get('type') == 'messenger' and isinstance(dock.get('hint'), str) and dock['hint'].strip():
+            style = dock['hint'].strip()[:400] + ' ' + style
+            break
+    if translator.available():
+        style = style.replace('[emotion level] Japanese ⟨⟩ English', '[emotion level] Japanese (Japanese only: the English subtitles are made from it)')
+    return style

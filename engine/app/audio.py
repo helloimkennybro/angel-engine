@@ -30,7 +30,7 @@ def as_wav(path):
         import imageio_ffmpeg
         os.makedirs(folder, exist_ok=True)
         part = '%s.%d.part' % (out, threading.get_ident())
-        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-i', path, '-c:a', 'pcm_s16le', '-f', 'wav', part],
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-nostdin', '-v', 'error', '-y', '-i', path, '-c:a', 'pcm_s16le', '-f', 'wav', part],
                        check=True, stdin=subprocess.DEVNULL, capture_output=True)
         os.replace(part, out)
     return out

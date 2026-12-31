@@ -316,8 +316,8 @@ def install(cls, S):
                 import subprocess
                 import numpy as np
                 import imageio_ffmpeg
-                out = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-i', path, '-f', 'f32le', '-ac', '1',
-                                      '-ar', '16000', '-'], capture_output=True)
+                out = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-nostdin', '-v', 'error', '-i', path, '-f', 'f32le', '-ac', '1',
+                                      '-ar', '16000', '-'], capture_output=True, stdin=subprocess.DEVNULL)
                 if out.returncode != 0:
                     raise ValueError('that file is not audio I can read')
                 return len(np.frombuffer(out.stdout, dtype=np.float32)) / 16000.0

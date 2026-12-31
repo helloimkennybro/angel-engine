@@ -494,6 +494,12 @@ class AnimationController:
             return True                              # a line while being patted: she stays in the pat
         return self.enter(THINKING)
 
+    def reply_read(self):
+        """A reply that is read, not spoken (a text in her messenger dock): she stops thinking, as after a spoken reply."""
+        if self.state == THINKING:
+            return self._leave(self.AFTER_SPEECH)
+        return False
+
     def speak_begin(self, rid=None, gesture=True):
         """Generated speech starts: body gestures (their voice events muted), composed face, eyes on the
         user. Audio playback and mouth movement are driven separately (set_mouth)."""

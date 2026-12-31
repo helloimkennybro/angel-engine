@@ -23,4 +23,14 @@ check('a second launch copies nothing', run({'ANGEL_HOME': home}) == 0)
 check('and never overwrites the user\'s edited file', open(mine, encoding='utf-8').read() == '{"mine": true}')
 os.remove(mine)
 check('a deleted file comes back on the next launch', run({'ANGEL_HOME': home}) == 1 and os.path.isfile(mine))
+import json
+real = json.load(open(os.path.join(GAME, 'characters', 'yuuka', 'character.json'), encoding='utf-8'))
+old = {k: v for k, v in real.items() if k not in ('theme', 'docks')}
+old['ui'] = {'mine': 'a studio edit'}
+json.dump(old, open(mine, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+check('an update adds her new sections (theme, docks) to a 1.0 file', run({'ANGEL_HOME': home}) == 1)
+up = json.load(open(mine, encoding='utf-8'))
+check('the new sections are the shipped ones', up.get('docks') == real.get('docks') and up.get('theme') == real.get('theme'))
+check('and everything the user had stays theirs', up.get('ui') == {'mine': 'a studio edit'})
+check('the launch after that changes nothing', run({'ANGEL_HOME': home}) == 0)
 print('\n%d passed, %d failed' % (ok, fail)); sys.exit(1 if fail else 0)

@@ -252,6 +252,22 @@ def validate(folder, cid):
 
 # ----------------------------------------------------------------------------------------------------------- the manager
 
+KNOWN_CATEGORIES = {'blue archive': 'Blue Archive', 'blue-archive': 'Blue Archive', 'wuthering waves': 'Wuthering Waves',
+                    'wuthering-waves': 'Wuthering Waves', 'original': 'Original'}
+
+
+def category_of(e):
+    """A package's category for the Library's list: its own "category" (a short name: the game or series she is from, or
+    "Original"), else one guessed from its tags (packages made before 1.2), else 'Other'."""
+    c = e.get('category')
+    if isinstance(c, str) and c.strip():
+        return ' '.join(c.split())[:32]
+    for t in e.get('tags') or []:
+        if isinstance(t, str) and t.strip().lower() in KNOWN_CATEGORIES:
+            return KNOWN_CATEGORIES[t.strip().lower()]
+    return 'Other'
+
+
 class PackageManager:
     def __init__(self):
         os.makedirs(STORE, exist_ok=True)
@@ -304,7 +320,8 @@ class PackageManager:
             rec = _read_json(os.path.join(paths.CHARACTERS, cid, 'package.json'), {}) or {}
             out.append(self._norm({'id': cid, 'name': cfg.get('full_name') or cfg.get('name') or cid,
                                    'variant': cfg.get('variant', ''), 'summary': 'Installed on this computer.',
-                                   'author': rec.get('author', ''), 'kind': rec.get('kind', '2d'), 'local': True}))
+                                   'author': rec.get('author', ''), 'kind': rec.get('kind', '2d'), 'local': True,
+                                   'category': rec.get('category') or cfg.get('category') or '', 'tags': rec.get('tags') if isinstance(rec.get('tags'), list) else []}))
         return out
 
     def _norm(self, e):
@@ -314,6 +331,7 @@ class PackageManager:
         d = dict(e)
         d.setdefault('name', cid); d.setdefault('variant', ''); d.setdefault('summary', '')
         d.setdefault('author', ''); d.setdefault('license', ''); d.setdefault('kind', '2d'); d.setdefault('tags', [])
+        d['category'] = category_of(d)
         d['installed'] = installed
         d['installed_version'] = rec.get('version', '') if installed else ''
         d['update'] = bool(installed and not d.get('bundled') and d.get('version') and rec.get('version')
@@ -348,7 +366,14 @@ class PackageManager:
         p = self.preview_file(e)
         return p if p and os.path.exists(p) else None
 
-    def search(self, query='', flt='all'):
+    def categories(self):
+        """The categories of every known character, the biggest first (ties by name); 'Other' last."""
+        count = {}
+        for e in self.entries():
+            count[e['category']] = count.get(e['category'], 0) + 1
+        return sorted(count, key=lambda c: (c == 'Other', -count[c], c.lower()))
+
+    def search(self, query='', flt='all', category=''):
         q = (query or '').lower().split()
         out = []
         for e in self.entries():
@@ -356,7 +381,9 @@ class PackageManager:
                 continue
             if flt == 'available' and e['installed']:
                 continue
-            hay = ' '.join([e['name'], e['variant'], e['summary'], e['author'], e['kind'], ' '.join(e['tags'])]).lower()
+            if category and e['category'] != category:
+                continue
+            hay = ' '.join([e['name'], e['variant'], e['summary'], e['author'], e['kind'], e['category'], ' '.join(e['tags'])]).lower()
             if all(t in hay for t in q):
                 out.append(e)
         return out

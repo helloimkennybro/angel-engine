@@ -40,7 +40,7 @@ from engine.llm.service import (LLMService, persona_prompt, few_shot, sanitize_e
                                 character_reply_guard, parse_bilingual_line)
 from engine.app import platform_window
 from engine.app.ui import char_name
-from engine.app.lecture import LOOP_STOP, LineStream, lecture_style, repeats, trim_capped
+from engine.app.lecture import LOOP_STOP, LineStream, lecture_style, repeats, texting_style, trim_capped
 from engine.llm import translator
 from engine.llm.service import prebuild as prebuild_brain
 
@@ -700,18 +700,21 @@ class Viewer(arcade.Window):
 
     # ---- assistant UI hooks
 
-    def send(self, text):
-        """Store every typed turn; wait for model loading or an earlier reply instead of dropping it."""
+    def send(self, text, channel=None):
+        """Store every typed turn; wait for model loading or an earlier reply instead of dropping it. channel 'text': typed in a
+        messenger dock (MomoTalk): she answers like a text message, in its bubbles, without speaking it."""
         if self.ui is None:
             return
         user_text = strip_tags(text) or text
         self.ui.add('you', user_text)
+        if channel:
+            self.ui.cur['messages'][-1]['via'] = channel
         if not self.llm.connected and not self.llm.loading:
             self.ui.toast(self.llm.error or 'Load or connect a model in Settings → Model.')
             return
         conv = self.ui.cur
         self._chat_queue.append({'conversation': conv, 'message': conv['messages'][-1],
-                                 'user_text': user_text})
+                                 'user_text': user_text, 'channel': channel})
         self._sync_chat_waiting()
         if self.llm.loading:
             self.ui.toast('%s is getting her brain ready. Your message is queued.' % char_name())
@@ -732,7 +735,9 @@ class Viewer(arcade.Window):
                 messages.append({'role': 'assistant', 'content': item.get('raw') or item['text']})
             if item is request['message']:
                 break
-        if self._lecture_enabled() and messages[-1]['role'] == 'user':
+        if request.get('channel') == 'text' and messages[-1]['role'] == 'user':
+            messages[-1] = dict(messages[-1], content=messages[-1]['content'] + '\n\n(' + texting_style(pack.current().cfg) + ')')
+        elif self._lecture_enabled() and messages[-1]['role'] == 'user':
             messages[-1] = dict(messages[-1], content=messages[-1]['content'] + '\n\n(' + lecture_style() + ')')   # asked for in the question itself
         return messages
 
@@ -756,7 +761,7 @@ class Viewer(arcade.Window):
             self.ui.toast(self.llm.error or 'The model is not connected; check Settings → Model.')
             return
         request = self._chat_queue[0]
-        lecture = self._lecture_enabled()
+        lecture = self._lecture_enabled() and not request.get('channel')     # (a text message is never a lecture)
         if self.llm.submit(self._chat_messages(request), extra={'max_tokens': self.LECTURE_TOKENS} if lecture else None):
             self._chat_queue.pop(0)
             self._active_chat = request
@@ -850,7 +855,8 @@ class Viewer(arcade.Window):
         face_cfg = cfg.get('brain', {}).get('face', {})
         floor = min(1.0, max(0.0, float(face_cfg.get('intensity_floor', 0.6))))
         face_lines = [(emotion, max(level, floor)) for emotion, level, *_rest in lines]
-        speak = self.voice is not None and self.ui is not None and self.ui.settings['speak']
+        texted = (self._active_chat or {}).get('channel') == 'text'          # a text message: read, not heard
+        speak = self.voice is not None and self.ui is not None and self.ui.settings['speak'] and not texted
         if speak:
             try:
                 self._voice_chat_rid = self.voice.say(spoken_text, face=face_lines)
@@ -859,10 +865,18 @@ class Viewer(arcade.Window):
                 speak = False
         if not speak:
             self._voice_chat_rid = None
-            self._start_unvoiced_reply(lines, face_lines, face_cfg)
+            if texted:                               # a text: she shows how she feels about it, her lips do not move
+                self.ctrl.reply_read()
+                self.ctrl.calm('cue')
+                self.ctrl.feel(face_lines[0][0], face_lines[0][1])
+            else:
+                self._start_unvoiced_reply(lines, face_lines, face_cfg)
             self.ctrl.line_unspoken()
         if self.ui:
             self.ui.add('yuuka', japanese, spoken=speak, english=english, emotion=first[0], raw=raw_reply)
+            if texted:
+                self.ui.cur['messages'][-1]['via'] = 'text'
+                self.ui.card_text, self.ui.pending = '', None     # (her text is in the dock's bubbles, not on the card)
         self._ask_subtitles(lines)                   # the English of every line, made in the background
 
     # ---- lecture mode: she speaks each line as soon as the model has written it ------------------------------------------
@@ -1182,6 +1196,18 @@ class Viewer(arcade.Window):
         if self.ui:
             self.ui.add('yuuka', strip_tags(line))
         return None
+
+    def dock_line(self, line):
+        """A line from her own package that a dock makes her say ([emotion level] 日本語: the ledger's comment on an expense). Her
+        voice says it (Irodori, like every line) unless she is busy writing or speaking; her face shows it either way."""
+        feel = feel_of(line)
+        if feel is not None:
+            self.ctrl.feel(feel[0], feel[1], hold=2.5)
+        if self.llm.busy or self.ctrl.state in ('THINKING', 'SPEAKING') or self.voice is None or not self.voice.ready.is_set():
+            return None
+        if self.ui is not None and not self.ui.settings['speak']:
+            return None
+        return self.voice.say(line, think=False, audit=False)
 
     def touch_cancel(self, rid):
         """The touch moved to the other place before this line started playing: drop it (True)."""

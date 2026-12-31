@@ -1,6 +1,6 @@
 # Angel Engine
 
-> **Version 1.0.1, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
+> **Version 1.2.0, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
 > [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`.
 
 **Made for Blue Archive fans first.** Angel Engine starts with Hayase Yuuka (both her outfits ship with the app) and Blue Archive's
@@ -14,7 +14,10 @@ An embodied AI character companion for the desktop: an animated, voiced 2D chara
 The same character talks, remembers, reacts to touch, speaks aloud in a cloned voice and tutors, in one window.
 
 - **Characters are packages.** Spine 3.8/4.2 and Live2D Cubism (moc3 v5) rigs load through one interface; each character has its own
-  personality, touch map, reactions, lines, voice and memory. Install more from a CPM catalog (Settings > Library).
+  personality, touch map, reactions, lines, voice and memory. Install more from a CPM catalog (Settings > Library), sorted by
+  the game or series they are from.
+- **Docks and colours per character.** Each character can bring small apps of her own (Yuuka: MomoTalk to text her, and the Seminar
+  Ledger for your spending) and her own accent colour. The engine ships the dock types; a package fills them in with JSON only.
 - **Nothing protected ships in this repository.** Art, rigs, voices and music are fetched by the asset downloader from the links
   in each character's `assets.json`, or imported from an archive you got from the creator's shop. See `docs/PACKAGES.md`.
 - **Local by default.** The brain (a small local model), the voice and the chats all run and stay on your computer.

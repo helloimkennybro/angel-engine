@@ -104,6 +104,7 @@ BRAND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 
 from engine import eco, pack
 from engine.app import pick
 from engine.paths import DATA as DATA_DIR
+from engine.app.docks import DockMixin
 from engine.app.ui_gallery import GalleryMixin
 
 
@@ -119,7 +120,7 @@ def _model_installed(entry):
 
 DEFAULTS = {'bubble': True, 'save': True, 'background': True, 'speak': True, 'lecture': False,
             'voice': 1.0, 'music': 1.0, 'follow': True, 'touch': True,
-            'character': None, 'accent': '#4984E8', 'subtitles': 'Both', 'bg_image': '', 'music_file': '', 'menu_track': '',  # selected UI accent
+            'character': None, 'accent': '#4984E8', 'accent_follow': True, 'subtitles': 'Both', 'bg_image': '', 'music_file': '', 'menu_track': '',  # selected UI accent
             # Advanced (sliders hold 0..1; SLIDER_RANGE says what that means)
             'glass': True, 'skip_intro': False, 'smooth_edges': False, 'eco': 'auto', 'eco_told': False,
             'frame_rate': 0.78, 'card_speed': 0.29, 'card_stay': 0.2, 'zoom_max': 0.38}
@@ -635,7 +636,7 @@ def char_name():
         return 'She'
 
 
-class AssistantUI(GalleryMixin):
+class AssistantUI(GalleryMixin, DockMixin):
     BTN = 40                     # top buttons
     BAR_H, BAR_W, BAR_Y = 52, 680, 22
 
@@ -644,8 +645,8 @@ class AssistantUI(GalleryMixin):
         self.k = window.get_pixel_ratio()
         self.scale = 1.0                          # interface size (data/ui_params.json ui_scale): the canvas is the window / scale
         self._pixels = None
-        self.layers = {n: Layer(self) for n in ('base', 'base2', 'card', 'drawer', 'drawer2', 'list', 'top', 'scrim',
-                                                 'modal', 'modal2', 'model-list')}
+        self.layers = {n: Layer(self) for n in ('base', 'base2', 'card', 'drawer', 'drawer2', 'list', 'dock', 'dock2',
+                                                 'dock-list', 'top', 'scrim', 'modal', 'modal2', 'model-list')}
         for n in ('base2', 'list', 'top'):         # small controls that don't sit on other glass reuse a capture
             self.layers[n].share = True
         self.pressed = None                       # control under the mouse button right now (for the squish)
@@ -682,6 +683,7 @@ class AssistantUI(GalleryMixin):
         self.model_scroll = 0.0
         self.model_list_rect = (0, 0, 0, 0)
         self._gallery_init()
+        self._docks_init()
         self.lib_search = TextField(self, 10, 'Search characters')
         manager = getattr(window, 'llm', None)
         if manager is not None:
@@ -695,11 +697,16 @@ class AssistantUI(GalleryMixin):
         self.transcribing = False
 
         self.settings = dict(DEFAULTS)
-        self.settings.update({k: v for k, v in self._load('settings.json', {}).items() if k in DEFAULTS})
+        saved = self._load('settings.json', {})
+        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS})
+        if 'accent_follow' not in saved and str(saved.get('accent', DEFAULTS['accent'])).lower() != DEFAULTS['accent'].lower():
+            self.settings['accent_follow'] = False      # (1.0 and before: a colour the user picked themselves stays theirs)
+        self._accent_cid = None
         if not apply_accent(self.settings['accent']):
             self.settings['accent'] = DEFAULTS['accent']
             apply_accent(self.settings['accent'])
         self.theme_hex.set(self.settings['accent'])
+        self.follow_accent()
         self.convs = [c for c in self._load('conversations.json', []) if c.get('messages')]
         self.cur = None
 
@@ -808,6 +815,7 @@ class AssistantUI(GalleryMixin):
         self.settings[key] = value
         if key == 'accent':
             self.theme_hex.set(value)
+            self.settings['accent_follow'] = False      # a colour picked by hand: hers no longer replaces it
         self._save('settings.json', self.settings)
         self.on_setting(key, value)
 
@@ -823,6 +831,31 @@ class AssistantUI(GalleryMixin):
         elif not on and self.gel is not None:
             self.gel.release()
             self.gel = None
+
+    @staticmethod
+    def her_accent():
+        """The current character's own accent (character.json "theme" > "accent", else her card's), as '#RRGGBB', or None."""
+        cfg = pack.current().cfg
+        for section in ('theme', 'card'):
+            sec = cfg.get(section)
+            if isinstance(sec, dict) and parse_hex_color(sec.get('accent')):
+                return '#%02X%02X%02X' % parse_hex_color(sec['accent'])
+        return None
+
+    def follow_accent(self, force=False):
+        """The interface takes her colours (setting accent_follow, on by default): at start and whenever she changes."""
+        cid = pack.current().id
+        if not force and cid == self._accent_cid:
+            return
+        self._accent_cid = cid
+        hers = self.her_accent()
+        if self.settings.get('accent_follow', True) and hers and apply_accent(hers):
+            changed = hers != self.settings['accent']
+            self.settings['accent'] = hers
+            self.theme_hex.set(hers)
+            if changed or force:
+                self._save('settings.json', self.settings)
+                self.on_setting('accent', hers)
 
     def set_accent(self, color):
         value = '#%02X%02X%02X' % color
@@ -1056,7 +1089,7 @@ class AssistantUI(GalleryMixin):
     # ---- per frame ----------------------------------------------------------------------------------------------
 
     def typing(self):
-        return (self.chat_enabled and self.field.focus) or self.search.focus or (
+        return (self.chat_enabled and self.field.focus) or self.search.focus or self.dock_field() is not None or (
             self.modal_open and self.section == 'Model' and self.focused() is not None)
 
     def update(self, dt, status, state, info=None):
@@ -1069,6 +1102,7 @@ class AssistantUI(GalleryMixin):
             v += ((1.0 if target else 0.0) - v) * k
             setattr(self, name, 0.0 if v < 2e-3 else 1.0 if v > 0.998 else v)
         now = time.perf_counter()
+        self.follow_accent()                         # (she may have changed: an outfit or another character)
         if not self._pkg_poll_started:               # the character repo is asked for new packages in the background, all session long
             self._pkg_poll_started = True
             try:
@@ -1121,6 +1155,7 @@ class AssistantUI(GalleryMixin):
                                                     dt, 190.0, 15.5)
         self.modal_s, self.modal_v = self._spring(self.modal_s, self.modal_v, 1.0 if self.modal_open else 0.0,
                                                   dt, 210.0, 17.0)
+        self._dock_springs(dt)
         for key, st in self.jf.items():           # hover grows it, a press squashes it, release wobbles back
             st[0], st[1] = self._spring(st[0], st[1], 1.0 if self.hover == key else 0.0, dt, 240.0, 19.0)
             st[2], st[3] = self._spring(st[2], st[3], 1.0 if self.pressed == key else 0.0, dt, 380.0, 17.5)
@@ -1158,8 +1193,9 @@ class AssistantUI(GalleryMixin):
         self.r_gear = (w - 16 - B, self.top - B, w - 16, self.top)
         self.r_full = (w - 26 - 2 * B, self.top - B, w - 26 - B, self.top)      # fullscreen, beside the gear
         self.off = off = self.dw_for(w) * max(0.0, self.drawer_s)    # an open drawer: bar and card center beside it
-        self.cx = off + (w - off) / 2
-        bw = min(self.BAR_W, w - off - 48)
+        self.off_r = off_r = (self.dw_for(w) + B + 26) * max(0.0, self.dock_s)   # an open dock, on the right, too
+        self.cx = off + (w - off - off_r) / 2
+        bw = min(self.BAR_W, w - off - off_r - 48)
         bl = self.cx - bw / 2
         self.r_bar = (bl, self.BAR_Y, bl + bw, self.BAR_Y + self.BAR_H)
         cy = self.BAR_Y + self.BAR_H / 2
@@ -1201,13 +1237,18 @@ class AssistantUI(GalleryMixin):
         self.layers['model-list'].begin()
         if self.drawer_p > 0:
             self._drawer()
+        for name in ('dock', 'dock2', 'dock-list'):
+            self.layers[name].begin()
+        self._dock_panel()
         self._top()
+        self._dock_buttons()
         self.layers['scrim'].begin()
         self.layers['modal'].begin()
         self.layers['modal2'].begin()
         if self.modal_p > 0:
             self._modal()
-        for name in ('base', 'base2', 'card', 'drawer', 'drawer2', 'list', 'top', 'scrim', 'modal', 'modal2', 'model-list'):
+        for name in ('base', 'base2', 'card', 'drawer', 'drawer2', 'list', 'dock', 'dock2', 'dock-list', 'top', 'scrim', 'modal',
+                     'modal2', 'model-list'):
             self.layers[name].draw()
         self.view(pixels=False)
 
@@ -2270,13 +2311,22 @@ class AssistantUI(GalleryMixin):
     def _color_picker(self, L, x0, x1, top, p):
         L.text(self.tx(('rl', 'accent'), 'Accent color', 12.5, NAVY, weight='normal', anchor_y='center'),
                x0, top - 17, p)
-        L.text(self.tx(('rd', 'accent'), 'Choose a tone for the interface.', 10, MUTED, anchor_y='center'),
+        L.text(self.tx(('rd', 'accent'), 'The first is hers: it follows the character.', 10, MUTED, anchor_y='center'),
                x0, top - 35, p)
         cy = top - 68
         x = x0 + 10
+        follow = bool(self.settings.get('accent_follow', True))
+        hers = self.her_accent()
+        if hers:                                      # first: hers (follows the character), a white dot in the middle
+            color = parse_hex_color(hers)
+            L.fill(circle(x + 10, cy, 9, 24), a(color, 255 * p))
+            L.fill(circle(x + 10, cy, 3.2, 16), a(WHITE, 255 * p))
+            L.outline(circle(x + 10, cy, 10.5, 24), a(BLUE if follow else LINE, 255 * p), 1.8 if follow else 1.0)
+            self.hit((x - 3, cy - 17, x + 23, cy + 17), 'accent:hers')
+            x += 31
         for label, value in ACCENT_PRESETS:
             color = parse_hex_color(value)
-            selected = value.lower() == self.settings['accent'].lower()
+            selected = not (follow and hers) and value.lower() == self.settings['accent'].lower()
             L.fill(circle(x + 10, cy, 9, 24), a(color, 255 * p))
             L.outline(circle(x + 10, cy, 10.5, 24), a(BLUE if selected else LINE, 255 * p), 1.8 if selected else 1.0)
             self.hit((x - 3, cy - 17, x + 23, cy + 17), 'accent:preset:' + label)
@@ -2532,6 +2582,7 @@ class AssistantUI(GalleryMixin):
             self.theme_hex.focus = False
         if name != 'lib:field':
             self.lib_search.focus = False
+        self.dock_unfocus(name)
         if (name or '').startswith('model:field:'):
             selected = name.rsplit(':', 1)[1]
             for key, field in (('repo', self.model_repo), ('api_base', self.model_api_base),
@@ -2562,6 +2613,8 @@ class AssistantUI(GalleryMixin):
             return False
 
     def click(self, name, x):
+        if self.dock_click(name):
+            return
         if name == 'menu':
             self.drawer_open = not self.drawer_open
         elif name == 'gear':
@@ -2572,6 +2625,10 @@ class AssistantUI(GalleryMixin):
             self.modal_open = False
         elif name.startswith('nav:'):
             self.section = name[4:]
+        elif name == 'accent:hers':
+            self.settings['accent_follow'] = True
+            self.follow_accent(force=True)
+            self.toast('The colours now follow her.')
         elif name.startswith('accent:preset:'):
             label = name.split(':', 2)[2]
             value = next(value for title, value in ACCENT_PRESETS if title == label)
@@ -2889,7 +2946,10 @@ class AssistantUI(GalleryMixin):
         name, _ = self.target(x, y)
         if name is None:
             return False
-        if self.drawer_p > 0.5 and inside(x, y, self.r_scroll):
+        dock = self.open_dock() if self.dock_open else None
+        if dock is not None and self.dock_s > 0.5 and inside(x, y, getattr(dock, 'area', (0, 0, 0, 0))):
+            dock.scroll(sy)
+        elif self.drawer_p > 0.5 and inside(x, y, self.r_scroll):
             key = self.scroll_key
             most = max(self.content_h[key] - (self.r_scroll[3] - self.r_scroll[1]), 0.0)
             self._scroll_by('list_scroll' if key == 'list' else 'thread_scroll', (-sy if key == 'list' else sy) * 28, most)
@@ -2933,6 +2993,9 @@ class AssistantUI(GalleryMixin):
             for field in (self.model_repo, self.model_api_base, self.model_api_name, self.model_secret):
                 if field.focus:
                     return field
+        dock = self.dock_field()
+        if dock is not None and not self.modal_open:
+            return dock
         return (self.field if self.chat_enabled and self.field.focus else
                 self.search if self.search.focus else None)
 
@@ -2966,6 +3029,8 @@ class AssistantUI(GalleryMixin):
             if key in (K.ENTER, K.RETURN, K.NUM_ENTER):
                 if f is self.field:
                     self.send()
+                elif f is self.dock_field():
+                    self.open_dock().enter()
             elif key == K.ESCAPE:
                 f.focus = False
             elif key == K.A and modifiers & K.MOD_ACCEL:
@@ -2973,6 +3038,9 @@ class AssistantUI(GalleryMixin):
             return True
         if key == K.ESCAPE and self.drawer_open:
             self.drawer_open = False
+            return True
+        if key == K.ESCAPE and self.dock_open:
+            self.dock_open = None
             return True
         if key in (K.ENTER, K.RETURN, K.NUM_ENTER):
             if self.chat_enabled:

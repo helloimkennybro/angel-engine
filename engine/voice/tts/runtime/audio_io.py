@@ -15,8 +15,8 @@ def ffmpeg_exe():
 
 def load(path, sr=SR):
     """Any format ffmpeg reads -> mono float32 at `sr`. Raises with ffmpeg's message on failure."""
-    p = subprocess.run([ffmpeg_exe(), '-v', 'error', '-i', str(path), '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-'],
-                       capture_output=True)
+    p = subprocess.run([ffmpeg_exe(), '-nostdin', '-v', 'error', '-i', str(path), '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-'],
+                       capture_output=True, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         raise RuntimeError(f'ffmpeg could not decode {path}: {p.stderr.decode(errors="replace").strip()}')
     return np.frombuffer(p.stdout, dtype=np.float32).copy()

@@ -224,8 +224,9 @@ def main():
         except OSError:
             pass
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format='voice_server %(levelname)s: %(message)s')
+    import faulthandler
+    faulthandler.enable(file=sys.stderr)             # a crash (Windows 0xC0000005 once in CI) writes where it happened to the voice log
     if os.environ.get('ANGEL_VOICE_STACKS'):          # diagnosis: every thread's stack every N s (a hang shows where it is)
-        import faulthandler
         faulthandler.dump_traceback_later(float(os.environ['ANGEL_VOICE_STACKS']), repeat=True, file=sys.stderr)
     warnings.filterwarnings('ignore', message='.*stft.*')
     warnings.filterwarnings('ignore', message='.*istft.*')

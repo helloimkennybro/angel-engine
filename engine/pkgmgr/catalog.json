@@ -2,13 +2,40 @@
  "version": 1,
  "_about": "The built-in package list (works offline). Bundled packages ship inside the app and cannot be removed. More packages come from a catalog URL set in Settings > Library, in the same format.",
  "packages": [
-  {"id": "yuuka", "name": "Hayase Yuuka", "variant": "Normal", "kind": "2d", "version": "1.0", "bundled": true,
+  {
+   "id": "yuuka",
+   "name": "Hayase Yuuka",
+   "variant": "Normal",
+   "category": "Blue Archive",
+   "kind": "2d",
+   "version": "1.0",
+   "bundled": true,
    "summary": "The default. Her full Spine rig, voice, touch map and lines.",
-   "author": "Angel Engine", "license": "Fan project. Character art, voice and music belong to Nexon Games / Yostar.",
-   "tags": ["blue archive", "spine", "voice", "touch"]},
-  {"id": "yuuka_pajama", "name": "Hayase Yuuka", "variant": "Pajama", "kind": "2d", "version": "1.0", "bundled": true,
+   "author": "Angel Engine",
+   "license": "Fan project. Character art, voice and music belong to Nexon Games / Yostar.",
+   "tags": [
+    "blue archive",
+    "spine",
+    "voice",
+    "touch"
+   ]
+  },
+  {
+   "id": "yuuka_pajama",
+   "name": "Hayase Yuuka",
+   "variant": "Pajama",
+   "category": "Blue Archive",
+   "kind": "2d",
+   "version": "1.0",
+   "bundled": true,
    "summary": "Her home outfit: hoodie, the chicken bag, and her own opening.",
-   "author": "Angel Engine", "license": "Fan project. Character art, voice and music belong to Nexon Games / Yostar.",
-   "tags": ["blue archive", "spine", "outfit"]}
+   "author": "Angel Engine",
+   "license": "Fan project. Character art, voice and music belong to Nexon Games / Yostar.",
+   "tags": [
+    "blue archive",
+    "spine",
+    "outfit"
+   ]
+  }
  ]
 }

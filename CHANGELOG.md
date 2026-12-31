@@ -1,6 +1,24 @@
 # Changelog
 
-## 1.0.1
+## 1.2.0
+
+- **Docks:** small apps that belong to a character, each a round button under the gear that opens a panel on the right. The engine
+  ships the dock types and a character fills them in with JSON (`character.json` "docks"), so a package from the Library never brings
+  code. Two types:
+  - **messenger**: Yuuka's is **MomoTalk**. A message typed there is a text: she texts back in short bubbles, one per line, and does
+    not say it out loud. It is the same conversation as the chat.
+  - **ledger**: Yuuka's is the **Seminar Ledger**. Write down what you spent; it adds up the month against her budget, and she comments
+    on each entry in her own voice (her lines, by how much of the budget is gone). Her outfits share one book.
+- **Her colours:** the interface takes the character's own accent (`character.json` "theme"), and changes with her (Pajama Yuuka is
+  violet). It is the first swatch in Settings > Appearance; picking another colour keeps yours.
+- **Categories in the Library:** characters are sorted by the game or series they are from (Blue Archive, Wuthering Waves, Original...),
+  one pill each above the cards, and search matches them. CPM packages name theirs in `package.json` "category".
+- A character you already have gets the new sections of its definition (her colours, her docks) when the app updates; nothing you
+  changed in the Studio is touched.
+- Windows: her voice no longer hangs at start on some PCs (the audio decoder waited for keyboard input); a crash of the voice process
+  is written to its log with where it happened.
+
+Also in this release (made for 1.0.1, which was not published on its own):
 
 - Made for Blue Archive fans first: Blue Archive's Constant Moderato and Aoharu are the app's two menu tracks (Settings > Scene >
   Menu music). They are downloaded from the Blue Archive wiki with her files (4.4 MB), hash-checked; neither is redistributed by the app.
