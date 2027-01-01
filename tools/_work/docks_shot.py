@@ -57,8 +57,14 @@ pic = os.path.join(GAME, 'characters', 'yuuka_pajama', 'thumb.png')
 dl = {'zip': {'url': 'https://example.invalid/x.zip', 'size': 40_000_000}}
 pm._bundled += [
     {'id': 'camellia', 'name': 'Camellia', 'variant': 'Live2D', 'category': 'Wuthering Waves', 'author': 'shibutani', 'summary': 'From the catalog.', 'download': dl},
-    {'id': 'demo_original', 'name': 'Someone new', 'variant': 'Original', 'tags': ['original'], 'author': 'A fan', 'summary': 'A made-up entry.', 'download': dl},
 ]
+if os.environ.get('PREVIEW') == '1':                 # README pictures: the chat bar as with a brain on, no made-up Library entries
+    type(ui).chat_enabled = property(lambda _s: True)
+    _update = ui.update
+    ui.update = lambda dt, status, *a, **k: _update(dt, ('ONLINE', 'ok') if status == ('VOICE OFF', 'off') else status, *a, **k)
+else:
+    pm._bundled.append({'id': 'demo_original', 'name': 'Someone new', 'variant': 'Original', 'tags': ['original'], 'author': 'A fan',
+                        'summary': 'A made-up entry.', 'download': dl})
 pm.version += 1
 
 

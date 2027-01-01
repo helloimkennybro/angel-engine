@@ -149,7 +149,7 @@ def run(cmd, **kw):
 
 
 def copy_app(dest):
-    files = [f for f in publish_scan.file_list() if f.split('/')[0] in APP_DIRS or f in APP_FILES]
+    files = [f for f in publish_scan.file_list() if (f.split('/')[0] in APP_DIRS or f in APP_FILES) and not f.startswith('docs/screenshots/')]   # (README pictures stay out of the app)
     for rel in files:
         out = os.path.join(dest, rel)
         os.makedirs(os.path.dirname(out), exist_ok=True)

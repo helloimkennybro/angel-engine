@@ -7,6 +7,15 @@
 Constant Moderato and Aoharu as its menu music. It will expand to characters from other games and creators later: the Library
 (the CPM catalog) already has Camellia from Wuthering Waves, whose model you get yourself from her creator's BOOTH page.
 
+![Yuuka in Angel Engine](docs/screenshots/01_yuuka.jpg)
+
+| | |
+|---|---|
+| ![MomoTalk: text her, she texts back](docs/screenshots/02_momotalk.jpg) | ![The Seminar Ledger: she comments on your spending](docs/screenshots/03_seminar_ledger.jpg) |
+| **MomoTalk.** Text her; she texts back without speaking. | **Seminar Ledger.** Log what you spend; she has opinions. |
+| ![Pajama Yuuka with her violet colours](docs/screenshots/04_pajama_momotalk.jpg) | ![The Library, sorted by category](docs/screenshots/05_library_categories.jpg) |
+| **Her colours.** The app follows whoever is on screen. | **The Library.** Characters sorted by where they're from. |
+
 **Install:** Mac with Apple silicon, macOS 14+: open `AngelEngine-macos-arm64.dmg` and drag the app to Applications. Windows 10/11: run
 `AngelEngine-windows-x64-GPU-Setup.exe` on a PC with an NVIDIA graphics card, else `AngelEngine-windows-x64-CPU-Setup.exe`. The first start shows one window that downloads her files, voice, brain and subtitles (about 10 GB).
 
