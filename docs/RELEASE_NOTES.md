@@ -1,8 +1,19 @@
-# Angel Engine v1.1.0
+# Angel Engine v1.1.1
+
+A small fix on top of v1.1.0.
+
+## Fixed in v1.1.1
+
+**Fixed: Settings lagged on the Windows GPU version.** With an NVIDIA card, every click in Settings took about a second: the Settings
+rows asked the NVIDIA driver for its version (by running `nvidia-smi`) about 12 times per frame. The driver is now asked once per launch,
+and a Settings frame takes about a millisecond again. The Mac and the Windows CPU version were not affected.
+
+Installs of 1.0.0 and 1.1.0 offer this update when they start (Settings > About).
+
+## What's new in v1.1.0
 
 Everything since 1.0.0, in one release (made for Blue Archive fans first).
 
-## What's new
 
 **Docks, MomoTalk and her world**
 - **Docks:** small apps that belong to a character, each a round button under the gear that opens a panel on the right. The engine

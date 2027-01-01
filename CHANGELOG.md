@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.1
+
+- **Fixed: Settings lagged on the Windows GPU version.** With an NVIDIA card, every click in Settings took about a second: the Settings
+rows asked the NVIDIA driver for its version (by running `nvidia-smi`) about 12 times per frame. The driver is now asked once per launch,
+and a Settings frame takes about a millisecond again. The Mac and the Windows CPU version were not affected.
+
 ## v1.1.0
 
 Everything since 1.0.0, in one release (made for Blue Archive fans first).
