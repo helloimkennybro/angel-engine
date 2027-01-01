@@ -26,6 +26,7 @@ import arcade
 import pyglet
 
 ICONS = ('chat', 'note', 'ledger', 'star')
+BOLD = ('Rounded Mplus 1c Bold',)                    # the bold font file registers as its own family (weight='bold' alone gets Regular)
 MAX_DOCKS = 4
 
 
@@ -131,46 +132,71 @@ class Dock:
 
 
 class Messenger(Dock):
+    """Laid out like Blue Archive's MomoTalk (the game's own tutorial screen): a pink title bar with the logo, her row from the
+    student list (round picture, name in bold, her last line, a red unread badge), a white chat pane where each run of her
+    messages starts with her picture and name and slate bubbles with a small tail, Sensei's blue bubbles on the right, and the
+    game's "Reply" box at the bottom, here with a field to type in. Colours: style keys (defaults = the game's)."""
     kind = 'messenger'
+    R = 12                                           # the window's corner radius
 
     def __init__(self, ui, cfg, index):
         super().__init__(ui, cfg, index)
         U = _U()
         st = cfg.get('style') if isinstance(cfg.get('style'), dict) else {}
-        self.c_header = hex_color(st.get('header'), U.BLUE)
-        self.c_header_text = hex_color(st.get('header_text'), (255, 255, 255))
-        self.c_back = hex_color(st.get('background'), (244, 246, 249))
-        self.c_her = hex_color(st.get('her_bubble'), (76, 91, 112))
-        self.c_her_text = hex_color(st.get('her_text'), (255, 255, 255))
-        self.c_me = hex_color(st.get('my_bubble'), U.BLUE)
-        self.c_me_text = hex_color(st.get('my_text'), (255, 255, 255))
-        self.c_unread = hex_color(st.get('accent'), self.c_header)
+        c = lambda k, d: hex_color(st.get(k), d)
+        self.c_header = c('header', (252, 150, 171))
+        self.c_header_text = c('header_text', (255, 255, 255))
+        self.c_back = c('background', (255, 255, 255))
+        self.c_list = c('list', (243, 247, 248))
+        self.c_row = c('list_active', (225, 231, 236))
+        self.c_name = c('name', (42, 50, 62))
+        self.c_grey = c('muted', (135, 146, 158))
+        self.c_her = c('her_bubble', (76, 91, 111))
+        self.c_her_text = c('her_text', (255, 255, 255))
+        self.c_me = c('my_bubble', (74, 138, 198))
+        self.c_me_text = c('my_text', (255, 255, 255))
+        self.c_badge = c('badge', (255, 66, 22))
+        self.c_reply = c('reply', (226, 237, 241))
+        self.c_reply_line = c('reply_border', (205, 211, 220))
+        self.c_stripe = c('reply_stripe', (52, 147, 249))
+        self.c_field_line = c('field_border', (220, 229, 236))
+        self.c_focus = c('focus', (255, 179, 66))
         empty = cfg.get('empty')
         self.empty = empty.strip()[:120] if isinstance(empty, str) and empty.strip() else 'Send her a message.'
+        reply = cfg.get('reply_title')
+        self.reply_title = reply.strip()[:20] if isinstance(reply, str) and reply.strip() else 'Reply'
         self.input = U.TextField(ui, 12, cfg.get('placeholder') if isinstance(cfg.get('placeholder'), str) else 'Message')
         self.fields = (('dock:field', self.input),)
         self.scroll_y = 0.0
         self.content_h = 0.0
         self.area = (0, 0, 0, 0)
         self._wrap = {}
-        self._avatar = None
+        self._avatar = {}
+        self.seen = None                             # messages already seen in the open dock (the unread badge counts the rest)
+        self.last_draw = 0.0
+        self.opened = 0.0
 
     # -- pieces
+    def bold(self, key, text, size, color, **kw):
+        """The game's heavy type (logo, names, badge): the body font in bold, not the app's rounded display face."""
+        U = _U()
+        return self.ui.tx(key, text, size, color, BOLD + tuple(U.BODY), 'bold', **kw)
+
     def avatar(self, px):
         from engine import pack
         cur = pack.current()
         key = (cur.id, px)
-        if self._avatar is None or self._avatar[0] != key:
+        if key not in self._avatar:
             path = cur.cfg.get('thumbnail')
-            self._avatar = (key, avatar_texture(path, px) if path else None)
-        return self._avatar[1]
+            self._avatar = {k: v for k, v in self._avatar.items() if k[0] == cur.id}
+            self._avatar[key] = avatar_texture(path, px) if path else None
+        return self._avatar[key]
 
-    def _bubble_text(self, key, text, color, width):
+    def _bubble_text(self, key, text, color, width, size=12.0):
         """A wrapped Txt (cached by key + text + width): kinsoku wrap as in the chats drawer."""
         U = _U()
         ui = self.ui
-        size = 12.0
-        ck = (key, text, int(width), round(ui.k, 2))
+        ck = (key, text, int(width), round(ui.k, 2), size)
         hit = self._wrap.get(ck)
         if hit is None:
             font = pyglet.font.load(U.BODY, size * ui.k * U.ui_params.get('font_scale'), weight='normal')
@@ -190,20 +216,18 @@ class Messenger(Dock):
         return hit
 
     def _rows(self, width):
-        """The thread as rows, oldest first: ('her'|'me', [Txt...], english Txt or None, name?, height)."""
-        U = _U()
+        """The thread as rows, oldest first: ('her'|'me', [Txt...], english Txt or None, first of a run?, height)."""
         ui = self.ui
         conv = ui.cur
         msgs = conv['messages'] if conv else []
         mode = ui.settings.get('subtitles', 'English')
-        maxw = max(60.0, width * 0.72)
+        maxw = max(60.0, width * 0.8)
         rows = []
         prev = None
         for m in msgs[-60:]:
             mine = m['who'] == 'you'
             if mine:
-                texts = [m['text']]
-                english = ''
+                texts, english = [m['text']], ''
             else:
                 texts = her_lines(m)
                 english = m.get('english', '')
@@ -211,14 +235,22 @@ class Messenger(Dock):
                     texts, english = [english], ''
                 elif mode != 'Both':
                     english = ''
-            bubbles = [self._bubble_text(('b', id(m), i), t, self.c_me_text if mine else self.c_her_text, maxw - 20)
+            bubbles = [self._bubble_text(('b', id(m), i), t, self.c_me_text if mine else self.c_her_text, maxw - 22)
                        for i, t in enumerate(texts) if t]
-            en = self._bubble_text(('en', id(m)), english, U.MUTED, maxw - 6) if english else None
-            first = not mine and prev != 'her'
-            h = sum(b.h() + 16 + 5 for b in bubbles) + (en.h() + 6 if en else 0) + (16 if first else 0)
-            rows.append(('me' if mine else 'her', bubbles, en, first, h))
-            prev = 'me' if mine else 'her'
+            en = self._bubble_text(('en', id(m)), english, self.c_grey, maxw - 6, 10.5) if english else None
+            who = 'me' if mine else 'her'
+            first = prev != who
+            h = sum(b.h() + 14 + 5 for b in bubbles) + (en.h() + 6 if en else 0) + (20 if first and not mine else 0)
+            rows.append((who, bubbles, en, first, h))
+            prev = who
         return rows
+
+    def _last_line(self, msgs):
+        for m in reversed(msgs):
+            if m['who'] != 'you':
+                lines = her_lines(m)
+                return lines[-1] if lines else ''
+        return ''
 
     # -- frame
     def draw(self, L, Lst, rect, p):
@@ -227,90 +259,143 @@ class Messenger(Dock):
         from engine import pack
         l, b, r, t = rect
         al = 255 * p
-        y = self.header(L, rect, p, self.c_header, self.c_header_text)
-        # contact row
-        ch = 58
-        L.fill([(l, y - ch), (r, y - ch), (r, y), (l, y)], U.a((255, 255, 255), al))
-        av = self.avatar(max(1, round(40 * ui.k)))
-        if av is not None:
-            L.live(lambda av=av, x=l + 16, yy=y - ch + 9: arcade.draw_texture_rect(av, arcade.LBWH(x, yy, 40, 40), alpha=int(al)))
+        R = self.R
+        now = time.perf_counter()
+        if now - self.last_draw > 0.5:
+            self.opened = now
+        self.last_draw = now
+        conv = ui.cur
+        msgs = conv['messages'] if conv else []
+        if self.seen is None or self.seen > len(msgs):
+            self.seen = len(msgs)
+        unread = sum(1 for m in msgs[self.seen:] if m['who'] != 'you')
+        if now - self.opened > 1.6:
+            self.seen = len(msgs)
         cfg = pack.current().cfg
         card = cfg.get('card') if isinstance(cfg.get('card'), dict) else {}
         name = card.get('display_name') or cfg.get('name') or 'Her'
-        L.text(ui.head(('dock-name', name), name, 13, U.NAVY), l + 66, y - 26, p)
-        sub = card.get('subtitle') or ''
-        if sub:
-            L.text(ui.fit(('dock-sub', sub), sub, 9, U.MUTED, r - l - 90), l + 66, y - 44, p)
-        L.line(l, y - ch, r, y - ch, U.a(U.LINE, al))
-        # input row
-        ih = 52
-        L.fill(U.rounded(l, b, r, b + ih, 18), U.a((255, 255, 255), al))
-        L.fill([(l, b + ih - 18), (r, b + ih - 18), (r, b + ih), (l, b + ih)], U.a((255, 255, 255), al))
-        L.line(l, b + ih, r, b + ih, U.a(U.LINE, al))
-        fb = (l + 14, b + 10, r - 56, b + ih - 10)
-        L.fill(U.rounded(*fb, 16), U.a(self.c_back, al))
-        if self.input.focus:
-            L.outline(U.rounded(*fb, 16), U.a(self.c_header, al), 1.3)
-        self.input.draw(L, fb[0] + 12, fb[1], fb[2] - 10, fb[3], p)
-        ui.hit(fb, 'dock:field', 'text')
-        sc = (r - 32, b + ih / 2)
+
+        # title bar: the logo (a person in a speech bubble, the name in heavy type) and a thin close cross
+        hh = 50
+        L.fill(U.rounded(l, t - hh, r, t, R), U.a(self.c_header, al))
+        L.fill([(l, t - hh), (r, t - hh), (r, t - hh + R), (l, t - hh + R)], U.a(self.c_header, al))
+        ink = U.a(self.c_header_text, al)
+        ix, iy = l + 28, t - hh / 2
+        L.fill(U.circle(ix, iy + 1, 11.5, 28), ink)
+        L.fill([(ix - 7, iy - 8), (ix - 11, iy - 14), (ix - 2, iy - 10)], ink)
+        L.fill(U.circle(ix, iy + 4.5, 3.6, 18), U.a(self.c_header, al))
+        L.fill(U.rounded(ix - 6.5, iy - 5, ix + 6.5, iy + 0.5, 3), U.a(self.c_header, al))
+        L.text(self.bold(('dock-title', self.id), self.title, 17, self.c_header_text), ix + 18, iy - 7, p)
+        cx = (r - 28, iy)
+        hot = ui.hover == 'dock:close'
+        w = 7.5 if hot else 6.5
+        for sx in (-1, 1):
+            L.line(cx[0] - w, cx[1] - w * sx, cx[0] + w, cx[1] + w * sx, ink, 2.2)
+        ui.hit((cx[0] - 18, cx[1] - 18, cx[0] + 18, cx[1] + 18), 'dock:close')
+        y = t - hh
+
+        # her row in the student list
+        lh = 70
+        L.fill([(l, y - lh), (r, y - lh), (r, y), (l, y)], U.a(self.c_list, al))
+        row = (l + 10, y - lh + 8, r - 10, y - 8)
+        L.fill(U.rounded(*row, 6), U.a(self.c_row, al))
+        av = self.avatar(max(1, round(44 * ui.k)))
+        if av is not None:
+            L.live(lambda av=av, x=row[0] + 8, yy=row[1] + 5: arcade.draw_texture_rect(av, arcade.LBWH(x, yy, 44, 44), alpha=int(al)))
+        tx0 = row[0] + 62
+        room = row[2] - tx0 - (36 if unread else 10)
+        L.text(self.bold(('dock-name', name), name, 13, self.c_name), tx0, row[3] - 22, p)
+        last = self._last_line(msgs) or (card.get('subtitle') or '')
+        if last:
+            L.text(ui.fit(('dock-last', last), last, 10.5, self.c_grey, room), tx0, row[1] + 9, p)
+        if unread:
+            bx = (row[2] - 30, (row[1] + row[3]) / 2 - 12, row[2] - 8, (row[1] + row[3]) / 2 + 12)
+            L.fill(U.rounded(*bx, 4), U.a(self.c_badge, al))
+            n = str(min(unread, 99))
+            L.text(self.bold(('dock-badge', n), n, 11, (255, 255, 255), anchor_x='center'), (bx[0] + bx[2]) / 2, bx[1] + 6, p)
+        L.fill([(l, y - lh - 2), (r, y - lh - 2), (r, y - lh), (l, y - lh)], U.a(self.c_row, al))
+        y -= lh + 2
+
+        # the chat pane (white, the window's lower corners round)
+        L.fill(U.rounded(l, b, r, y, R), U.a(self.c_back, al))
+        L.fill([(l, y - R), (r, y - R), (r, y), (l, y)], U.a(self.c_back, al))
+
+        # the Reply box: the game's reply card, with a field in place of the choices
+        rb = (l + 12, b + 12, r - 12, b + 104)
+        L.fill(U.rounded(*rb, 10), U.a(self.c_reply, al))
+        L.outline(U.rounded(*rb, 10), U.a(self.c_reply_line, al), 1.0)
+        L.fill([(rb[0] + 14, rb[3] - 30), (rb[0] + 17, rb[3] - 30), (rb[0] + 17, rb[3] - 12), (rb[0] + 14, rb[3] - 12)],
+               U.a(self.c_stripe, al))
+        L.text(self.bold(('dock-reply', self.reply_title), self.reply_title, 12.5, self.c_name), rb[0] + 24, rb[3] - 26, p)
+        L.line(rb[0] + 14, rb[3] - 36, rb[2] - 14, rb[3] - 36, U.a(self.c_grey, al * 0.6), 1.0)
+        fb = (rb[0] + 14, rb[1] + 10, rb[2] - 14, rb[1] + 48)
+        L.fill(U.rounded(fb[0], fb[1] - 2, fb[2], fb[3] - 2, 9), U.a((0, 0, 0), al * 0.10))
+        L.fill(U.rounded(*fb, 9), U.a((255, 255, 255), al))
+        L.outline(U.rounded(*fb, 9), U.a(self.c_focus if self.input.focus else self.c_field_line, al), 1.6)
         can = bool(self.input.text.strip())
-        L.fill(U.circle(*sc, 15, 28), U.a(self.c_header if can else U.LINE, al))
-        L.fill([(sc[0] - 5.5, sc[1] - 6), (sc[0] + 7, sc[1]), (sc[0] - 5.5, sc[1] + 6), (sc[0] - 3, sc[1])],
+        sc = (fb[2] - 20, (fb[1] + fb[3]) / 2)
+        self.input.draw(L, fb[0] + 14, fb[1], sc[0] - 18, fb[3], p)
+        ui.hit((fb[0], fb[1], sc[0] - 16, fb[3]), 'dock:field', 'text')
+        L.fill(U.circle(*sc, 13, 26), U.a(self.c_me if can else self.c_reply_line, al))
+        L.fill([(sc[0] - 4.5, sc[1] - 5.5), (sc[0] + 6, sc[1]), (sc[0] - 4.5, sc[1] + 5.5), (sc[0] - 2.2, sc[1])],
                U.a((255, 255, 255), al))
-        ui.hit((sc[0] - 18, sc[1] - 18, sc[0] + 18, sc[1] + 18), 'dock:send')
-        # thread
-        area = (l, b + ih + 1, r, y - ch - 1)
+        ui.hit((sc[0] - 16, sc[1] - 16, sc[0] + 16, sc[1] + 16), 'dock:send')
+
+        # the thread
+        area = (l, rb[3] + 4, r, y)
         self.area = area
-        L.fill([(area[0], area[1]), (area[2], area[1]), (area[2], area[3]), (area[0], area[3])], U.a(self.c_back, al))
         Lst.begin(clip=area)
         ui.hit(area, 'dock:area', None)
-        width = area[2] - area[0] - 76
+        width = area[2] - area[0] - 86
         rows = self._rows(width)
-        typing = bool(ui.waiting and ui.cur and ui.cur['messages'] and ui.cur['messages'][-1].get('via') == 'text')
-        total = sum(row[4] + 10 for row in rows) + (54 if typing else 0) + 16
+        typing = bool(ui.waiting and msgs and msgs[-1].get('via') == 'text')
+        total = sum(row[4] + 10 for row in rows) + (56 if typing else 0) + 18
         self.content_h = total
         view = area[3] - area[1]
         self.scroll_y = max(0.0, min(self.scroll_y, max(total - view, 0.0)))
-        if not rows and not typing:
-            Lst.text(ui.tx(('dock-empty', self.empty), self.empty, 11, U.MUTED, anchor_x='center'),
-                     (area[0] + area[2]) / 2, (area[1] + area[3]) / 2, p)
+        if not rows and not typing:                  # the game's grey notice box
+            tip = self._bubble_text(('empty',), self.empty, self.c_name, area[2] - area[0] - 76, 11)
+            mx, my = (area[0] + area[2]) / 2, (area[1] + area[3]) / 2
+            wbox, hbox = tip.w() + 36, tip.h() + 22
+            Lst.fill(U.rounded(mx - wbox / 2, my - hbox / 2, mx + wbox / 2, my + hbox / 2, 10), U.a(self.c_row, al))
+            Lst.text(tip, mx - tip.w() / 2, my + hbox / 2 - 11, p)
             return
-        yy = area[1] + 12 - self.scroll_y              # bottom-up: the newest message sits just above the input row
+        yy = area[1] + 10 - self.scroll_y            # bottom-up: the newest message sits just above the Reply box
+        x0 = area[0] + 70
         if typing:
-            self._dots(Lst, area[0] + 62, yy, p)
-            yy += 54
-        avx = area[0] + 14
+            self._dots(Lst, x0, yy, p)
+            yy += 56
+        avt = self.avatar(max(1, round(46 * ui.k)))
         for who, bubbles, en, first, h in reversed(rows):
             top = yy + h
-            if top < area[1] - 40 or yy > area[3] + 40:
+            if top < area[1] - 60 or yy > area[3] + 60:
                 yy = top + 10
                 continue
             cy = top
             if who == 'her':
                 if first:
-                    L_name = ui.tx(('dock-nm', name), name, 9.5, U.NAVY)
-                    Lst.text(L_name, area[0] + 62, cy - 12, p)
-                    if av is not None and cy - 4 <= area[3] and cy - 42 >= area[1]:
-                        Lst.live(lambda av=av, x=avx, yy=cy - 42: arcade.draw_texture_rect(av, arcade.LBWH(x, yy, 38, 38),
-                                                                                       alpha=int(al)))
-                    cy -= 16
-                x0 = area[0] + 62
+                    Lst.text(self.bold(('dock-nm', name), name, 11.5, self.c_name), x0 + 2, cy - 15, p)
+                    if avt is not None:
+                        Lst.live(lambda av=avt, x=area[0] + 14, yy=cy - 48: arcade.draw_texture_rect(av, arcade.LBWH(x, yy, 46, 46),
+                                                                                                    alpha=int(al)))
+                    cy -= 20
                 for k, txt in enumerate(bubbles):
-                    bw, bh = txt.w() + 20, txt.h() + 16
-                    Lst.fill(U.rounded(x0, cy - bh, x0 + bw, cy, 10), U.a(self.c_her, al))
+                    bw, bh = txt.w() + 22, txt.h() + 14
+                    Lst.fill(U.rounded(x0, cy - bh, x0 + bw, cy, 8), U.a(self.c_her, al))
                     if k == 0 and first:
-                        Lst.fill([(x0 + 1, cy - 8), (x0 - 6, cy - 11), (x0 + 1, cy - 15)], U.a(self.c_her, al))
-                    Lst.text(txt, x0 + 10, cy - 8, p)
+                        Lst.fill([(x0 + 1, cy - 8), (x0 - 7, cy - 12), (x0 + 1, cy - 16)], U.a(self.c_her, al))
+                    Lst.text(txt, x0 + 11, cy - 5, p)
                     cy -= bh + 5
                 if en is not None:
                     Lst.text(en, x0 + 3, cy - 1, p)
             else:
-                x1 = area[2] - 16
-                for txt in bubbles:
-                    bw, bh = txt.w() + 20, txt.h() + 16
-                    Lst.fill(U.rounded(x1 - bw, cy - bh, x1, cy, 10), U.a(self.c_me, al))
-                    Lst.text(txt, x1 - bw + 10, cy - 8, p)
+                x1 = area[2] - 20
+                for k, txt in enumerate(bubbles):
+                    bw, bh = txt.w() + 22, txt.h() + 14
+                    Lst.fill(U.rounded(x1 - bw, cy - bh, x1, cy, 8), U.a(self.c_me, al))
+                    if k == 0 and first:
+                        Lst.fill([(x1 - 1, cy - 8), (x1 + 7, cy - 12), (x1 - 1, cy - 16)], U.a(self.c_me, al))
+                    Lst.text(txt, x1 - bw + 11, cy - 5, p)
                     cy -= bh + 5
             yy = top + 10
 
@@ -376,7 +461,7 @@ class Ledger(Dock):
         self.scroll_y = 0.0
         self.content_h = 0.0
         self.area = (0, 0, 0, 0)
-        self._avatar = None
+        self._avatar = {}
         self._wrap = {}
 
     # -- the book

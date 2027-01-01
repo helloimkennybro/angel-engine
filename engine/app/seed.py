@@ -4,6 +4,7 @@ A packaged app keeps its code read-only; the user's files (characters, models, d
 each character's small definition files (character.json, lines, voice json: what the publish list contains, never art, rig or audio); the first
 launch copies them to ANGEL_HOME/characters, and the asset downloader then fetches the rest from the links in assets.json. Files that already
 exist are never overwritten: whatever the user edited in the Studio stays theirs."""
+import hashlib
 import json
 import os
 import shutil
@@ -22,6 +23,15 @@ def _bundled_ids():
 
 
 NEW_SECTIONS = ('theme', 'docks')                  # sections a newer app version added to its characters (1.2: her colours, her docks)
+# A section the user has that is byte-for-byte one an older app version shipped (sha256 of its sorted JSON) is replaced by the new
+# one: they never changed it, so the update may. Anything else they have stays theirs.
+SHIPPED_BEFORE = {
+    'docks': {'240ce2b8d1b96eaa9d1f3bcce2521886da29c9e45f637148db45bba6013f303f'},      # Yuuka 1.2.0 (MomoTalk in the first colours)
+}
+
+
+def _section_hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
 def _add_new_sections(shipped, target):
@@ -38,6 +48,8 @@ def _add_new_sections(shipped, target):
     if not isinstance(mine, dict) or not isinstance(new, dict) or not ('rig' in mine or 'extends' in mine):
         return 0                                         # (not a character definition: left alone)
     add = {k: new[k] for k in NEW_SECTIONS if k in new and k not in mine}
+    add.update({k: new[k] for k in NEW_SECTIONS if k in new and k in mine and mine[k] != new[k]
+                and _section_hash(mine[k]) in SHIPPED_BEFORE.get(k, ())})
     if not add:
         return 0
     mine.update(add)

@@ -56,15 +56,26 @@
       "placeholder": "Message Yuuka",
       "empty": "Text Yuuka on MomoTalk. She answers like a text, without speaking.",
       "style": {
-        "header": "#F78FA7",
+        "header": "#FC96AB",
         "header_text": "#FFFFFF",
-        "background": "#EEF2F6",
+        "background": "#FFFFFF",
+        "list": "#F3F7F8",
+        "list_active": "#E1E7EC",
+        "name": "#2A323E",
+        "muted": "#87929E",
         "her_bubble": "#4C5B6F",
         "her_text": "#FFFFFF",
-        "my_bubble": "#4A8AD8",
-        "my_text": "#FFFFFF"
+        "my_bubble": "#4A8AC6",
+        "my_text": "#FFFFFF",
+        "badge": "#FF4216",
+        "reply": "#E2EDF1",
+        "reply_border": "#CDD3DC",
+        "reply_stripe": "#3493F9",
+        "field_border": "#DCE5EC",
+        "focus": "#FFB342"
       },
-      "_about": "MomoTalk is Blue Archive's messenger; this is the engine's messenger dock in its colours (no game art)."
+      "_about": "MomoTalk is Blue Archive's messenger; this is the engine's messenger dock in its colours (no game art).",
+      "reply_title": "Reply"
     },
     {
       "type": "ledger",
