@@ -7,6 +7,9 @@
   GGUF Q4_K_M (the default, 5.0 GB), Q5_K_M, Q6_K or Q8_0 (8.7 GB). Bigger is a little smarter but slower and needs more memory.
   Each is pinned to an exact file with its checksum; one that is not downloaded yet is downloaded first (she keeps the brain she
   has until then) and then loaded. Hidden when she runs a model you picked yourself or an API.
+- **Setup prepares every voice clip (Mac):** the setup window now waits until all of her clips are voice files (it used to wait for
+  her most-used emotions only and encode the rest in the background, which could overlap her first replies). Skip still starts
+  her at once.
 - **Voice quality on a PC without an NVIDIA card:** Full (FP32, the default) or Faster (int8: the layers of her voice model's
   diffusion blocks in 8-bit on the processor, no extra download). On a 2-core test machine her voice alone made a sentence about
   2.6 times faster (first sound 13.5 s -> 5.2 s median over 8 sentences; faster than real time). Not checked by ear yet; the

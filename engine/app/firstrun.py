@@ -148,8 +148,9 @@ class _Skin:
 
 class FirstRun(arcade.Window):
     """state: ask -> downloading [-> preparing] -> done | error. `closed_ok` is True only when every file is in place.
-    preparing: her voice's clips are encoded once (engine/voice/prepare_voice.py), started as soon as her voice and her files are here
-    (so it mostly runs while the brain still downloads); Skip starts her anyway and the voice server finishes it in the background."""
+    preparing: all her voice's clips are encoded once (engine/voice/prepare_voice.py), started as soon as her voice and her files are
+    here (so it mostly runs while the brain still downloads), and the window waits for all of them: an encoder running during a
+    conversation slowed her first replies. Skip starts her anyway and the voice server finishes it in the background."""
 
     def __init__(self, needs, auto=False, visible=True, character=None):
         super().__init__(W, H, 'Angel Engine: first run', resizable=False, vsync=False, visible=visible,
@@ -310,9 +311,9 @@ class FirstRun(arcade.Window):
         """After the downloads: show 'Preparing her voice' until it is done, or Skip / Pause / closing stops it."""
         if self.prep is None:
             return
-        def ready():                                 # her common emotions are prepared: the voice server does the rest while she is quiet
+        def ready():                                 # every clip is prepared: nothing is left to encode while she talks
             q = self.prep_prog
-            return q.get('core') is not None and q.get('core_done', 0) >= q['core']
+            return q.get('total') is not None and q.get('done', 0) >= q['total']
         if self.prep.poll() is None and not ready():
             self.state = 'preparing'
         while self.prep.poll() is None and not self.cancel.is_set() and not ready():
@@ -480,11 +481,11 @@ class FirstRun(arcade.Window):
                 button = ('cancel', 'Pause')
             else:
                 q = self.prep_prog
-                frac = min(1, q.get('core_done', 0) / q['core']) if q.get('core') else 0
-                head, item = 'Preparing her voice', 'once, so her first replies do not wait'
-                num = '%d of %d voice clips' % (q.get('core_done', 0), q.get('core', 0))
-                hint = ('Her clips for the emotions she uses most become voice files now; the others are prepared later while she is '
-                        'quiet. Skip starts her now.')
+                frac = min(1, q.get('done', 0) / q['total']) if q.get('total') else 0
+                head, item = 'Preparing her voice', 'once, so she answers at full speed'
+                num = '%d of %d voice clips' % (q.get('done', 0), q.get('total', 0))
+                hint = ('Every clip of her voice becomes a voice file now, once, so nothing is left to prepare while you talk. '
+                        'Skip starts her now; the rest is then prepared while she is quiet.')
                 button = ('skip', 'Skip')
             L.text(self._t('dl', head, 17, INK, display=True, bold=True), left, y)
             L.text(self.skin.fit('dli', item, 11, MUTED, width - 200), left + self._t('dl', head, 17, INK, display=True, bold=True).w() + 14, y)
