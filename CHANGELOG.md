@@ -11,6 +11,8 @@
 - **MomoTalk in GelUI.** With the app's glass on (any computer not in Eco mode), MomoTalk's title bar, her row, the Reply card,
   the field and the send button are liquid glass over the dock's glass panel; the bubbles stay solid so her messages read clearly.
   In Eco mode (or with glass off) it is the flat MomoTalk.
+- **Her face in MomoTalk on installed copies.** The app never ships or downloads her picture (it is her game art), so installed
+  copies had no avatar in the docks and a generated cover in the Library. The app now renders her thumbnail once from her own rig.
 
 ## 1.2.0
 

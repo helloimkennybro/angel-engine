@@ -186,10 +186,10 @@ class Messenger(Dock):
         from engine import pack
         cur = pack.current()
         key = (cur.id, px)
-        if key not in self._avatar:
-            path = cur.cfg.get('thumbnail')
+        path = cur.cfg.get('thumbnail')
+        if key not in self._avatar or (self._avatar[key] is None and path and os.path.exists(path)):   # (rendered since)
             self._avatar = {k: v for k, v in self._avatar.items() if k[0] == cur.id}
-            self._avatar[key] = avatar_texture(path, px) if path else None
+            self._avatar[key] = avatar_texture(path, px) if path and os.path.exists(path) else None
         return self._avatar[key]
 
     def _bubble_text(self, key, text, color, width, size=12.0):

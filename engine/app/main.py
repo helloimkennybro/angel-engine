@@ -20,6 +20,7 @@ import json
 import logging
 import math
 import os
+import threading
 import queue
 import signal
 import subprocess
@@ -1514,10 +1515,60 @@ class Viewer(arcade.Window):
                 self.ctrl.state != 'SPEAKING') else self.ctrl.state
             self.ui.update(dt, self.status(), state, {'voice': str(dev).upper()})
 
+    THUMB_FRAMES = 90                                  # frames after the intro before her thumbnail is rendered (she has settled)
+
+    def _ensure_thumb(self):
+        """Her thumbnail (character.json "thumbnail"), rendered once from her own rig when her folder has none. An
+        installed copy never gets the picture itself (it is her game art: not shipped, not in her download list), so
+        without this the docks have no face for her and the Library shows a generated cover. Same framing as
+        tools/make_thumbnail.py; the pixels are read here (GL, main thread), the crop and save run in a thread."""
+        from engine import pack
+        c = pack.current()
+        if getattr(self, '_thumb_for', None) == c.id:
+            return
+        path = c.cfg.get('thumbnail')
+        if not path or os.path.exists(path) or rig_family(c.cfg) != 'spine':
+            self._thumb_for = c.id
+            return
+        if self.model.ctrl.intro:
+            self._thumb_wait = 0
+            return
+        self._thumb_wait = getattr(self, '_thumb_wait', 0) + 1
+        if self._thumb_wait < self.THUMB_FRAMES:
+            return
+        self._thumb_for = c.id
+        size = (2560, 1440)
+        zoom, focus = self.zoom, list(self.focus)
+        try:
+            self.zoom, self.focus = 1.0, list(self.CENTER)                # the default framing, not the user's zoom
+            fbo = self.ctx.framebuffer(color_attachments=[self.ctx.texture(size, components=4)])
+            with fbo.activate():
+                fbo.clear(color=(255, 255, 255, 255))
+                self.model.draw(self.frame_view(size))
+            raw = fbo.read(components=4)
+        except Exception as e:
+            print('[thumbnail] not rendered: %s' % e, flush=True)
+            return
+        finally:
+            self.zoom, self.focus = zoom, focus
+        box = tuple(v * 2 for v in c.cfg.get('thumbnail_box', (230, 10, 870, 467)))
+
+        def save():
+            try:
+                img = Image.frombytes('RGBA', size, raw).transpose(Image.FLIP_TOP_BOTTOM).convert('RGB').crop(box)
+                img = img.resize((400, round(400 * img.height / img.width)), Image.LANCZOS)
+                img.save(path + '.part', 'PNG')
+                os.replace(path + '.part', path)
+            except OSError as e:
+                print('[thumbnail] not saved: %s' % e, flush=True)
+        threading.Thread(target=save, name='thumbnail', daemon=True).start()
+
     def on_draw(self):
         if not getattr(self, '_first_frame', True):
             self._first_frame = True
             timeline.mark('first frame drawn')
+        if not self.studio:
+            self._ensure_thumb()
         self._sync_viewport()
         self.clear()
         if self.bg_tex is not None and self.model.show_bg:           # the user's own background picture (cover)

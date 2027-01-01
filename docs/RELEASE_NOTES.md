@@ -8,6 +8,7 @@
 * **In GelUI glass** on computers that run the app's glass effects (not in Eco mode): the bar, her row, the Reply card and the send
   button are liquid glass. In Eco mode it is the flat version.
 * Updating from 1.2.0 gives Yuuka the new MomoTalk colours, unless you changed her docks yourself.
+* **Her face in MomoTalk and the Library** on installed copies: the app now draws her picture once from her own model.
 
 ## Also in 2.1 (from 1.2.0)
 
