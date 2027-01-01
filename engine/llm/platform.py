@@ -113,8 +113,20 @@ def display_adapters():
     return names
 
 
+_DRIVER = None
+
+
 def nvidia_driver():
-    """(card name, driver version as a float like 581.57) from nvidia-smi, or ('', 0.0) without an NVIDIA card. No torch import."""
+    """(card name, driver version as a float like 581.57) from nvidia-smi, or ('', 0.0) without an NVIDIA card. No torch import.
+    Asked once per run: nvidia-smi takes a few hundred ms on Windows, and the Settings rows asked for it several times a frame
+    (clicks lagged ~1 s on an NVIDIA laptop in v1.1.0, 2027-01-01)."""
+    global _DRIVER
+    if _DRIVER is None:
+        _DRIVER = _nvidia_driver()
+    return _DRIVER
+
+
+def _nvidia_driver():
     binary = shutil.which('nvidia-smi')
     if not binary and host_platform.system() == 'Windows':
         guess = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'nvidia-smi.exe')

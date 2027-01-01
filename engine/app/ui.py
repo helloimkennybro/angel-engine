@@ -877,6 +877,20 @@ class AssistantUI(GalleryMixin, DockMixin):
         self._vneed = (now, need)
         return need
 
+    def _models(self, key, fn, ttl=5.0):
+        """fn() remembered for `ttl` s: the model-list lookups behind the quality rows (files, settings, the driver) are too slow to
+        redo every frame, and Settings builds every section's rows each frame. Cleared when a quality is changed."""
+        now = time.time()
+        c = getattr(self, '_mcache', None)
+        if c is None:
+            c = self._mcache = {}
+        hit = c.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        value = fn()
+        c[key] = (now, value)
+        return value
+
     def _voice_row(self):
         """The 'Her voice' row: what it runs on when it is here; an Install button when it is not (setup can leave it out)."""
         dl = getattr(self, '_vdl', None)
@@ -889,7 +903,7 @@ class AssistantUI(GalleryMixin, DockMixin):
             why = dl['err'] if dl and dl.get('err') else 'Not installed: she answers in text only.'
             try:
                 from engine.pkgmgr import models
-                other = next((q for q in models.qualities('voice') if q['here'] and not q['picked']), None)
+                other = next((q for q in self._models('qv', lambda: models.qualities('voice')) if q['here'] and not q['picked']), None)
             except Exception:
                 other = None
             if other and not (dl and dl.get('err')):
@@ -898,7 +912,7 @@ class AssistantUI(GalleryMixin, DockMixin):
         rows = [('info', 'engine', 'Voice engine', '', f"Irodori-TTS  ·  {self.info.get('voice', 'off')}")]
         try:
             from engine.pkgmgr import fmt_size, models
-            qs = models.qualities('voice')
+            qs = self._models('qv', lambda: models.qualities('voice'))
         except Exception:
             qs = []
         now = next((q for q in qs if q['picked']), None)
@@ -966,7 +980,7 @@ class AssistantUI(GalleryMixin, DockMixin):
             self.toast('Her voice is downloading: wait for it, or pause it first.')
             return
         label = models.next_quality('voice')
-        self._vneed = None
+        self._vneed = self._mcache = None
         if not label:
             return
         if self._voice_need()[1]:
@@ -980,12 +994,12 @@ class AssistantUI(GalleryMixin, DockMixin):
         Hidden when she runs another model or an API."""
         try:
             from engine.pkgmgr import fmt_size, models
-            qs = models.qualities('brain')
-            cfg, brain = self.win.llm.config, models.default_brain()
+            qs, brain, pack = self._models('qb', lambda: (models.qualities('brain'), models.default_brain(),
+                                                          next((p for p in models.packs() if p['part'] == 'brain'), None)))
+            cfg = self.win.llm.config
         except Exception:
             return []
         now = next((q for q in qs if q['picked']), None)
-        pack = next((p for p in models.packs() if p['part'] == 'brain'), None)
         base = (pack or {}).get('base_page') or (pack or {}).get('page', '')
         repos = {str(v.get('page') or base).split('huggingface.co/', 1)[-1] for v in (pack or {}).get('variants') or ()}
         if not now or not brain or cfg.get('provider') != 'local' or cfg.get('local_path') or cfg.get('repo_id') not in repos:
@@ -1007,6 +1021,7 @@ class AssistantUI(GalleryMixin, DockMixin):
             return
         manager = self.win.llm
         label = models.next_quality('brain')
+        self._mcache = None
         if not label:
             return
         brain = models.default_brain()
@@ -1037,6 +1052,7 @@ class AssistantUI(GalleryMixin, DockMixin):
                     dl['state'] = 'done'
             except Exception as ex:
                 dl.update(state='error', err='%s: %s' % (type(ex).__name__, ex))
+            self._mcache = None
             pyglet.clock.schedule_once(lambda _dt: switch() if dl['state'] == 'done' else None, 0)
         threading.Thread(target=work, daemon=True, name='brain-quality').start()
 
@@ -1077,7 +1093,7 @@ class AssistantUI(GalleryMixin, DockMixin):
             except Exception as ex:
                 dl.update(state='error', err='%s: %s' % (type(ex).__name__, ex))
             finally:
-                self._vneed = None
+                self._vneed = self._mcache = None
                 pyglet.clock.schedule_once(lambda _dt: self._voice_installed(), 0)      # (the voice process starts on the main thread)
         threading.Thread(target=work, daemon=True, name='voice-install').start()
 
