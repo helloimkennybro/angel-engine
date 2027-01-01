@@ -18,14 +18,15 @@ The top-left button opens your conversations. The cog at the top right opens Set
 - **Appearance**: room background, fullscreen, camera reset, accent colour.
 - **Scene**: your own background picture, your own music (loops under everything), music volume.
   Pictures: png, jpg, webp. Music: mp3, ogg, wav, flac, m4a. "Use room" / "Use default" go back to hers.
-- **Voice & Mic**: speak replies, volumes, microphone, **Voice quality** (Mac: Full F16, the default and the one checked by
-  ear, down to Smallest Q4_K; PC without an NVIDIA card: Full FP32, the default, or Faster int8, quicker on a processor but not
-  checked by ear).
+- **Voice & Mic**: speak replies, volumes, microphone, **Voice quality**: Full (the default and the one checked by ear), 8-bit,
+  6-bit or 4-bit, the same four as her brain. Mac: F16, Q8_0, Q6_K, Q4_K on speech.cpp. PC: Full FP32 on PyTorch; 8-bit is int8 on
+  PyTorch on a processor, or Q8_0 on speech.cpp with an NVIDIA card; 6 and 4-bit are Q6_K and Q4_K on speech.cpp (a 21 MB download).
+  Only Full is checked by ear.
 - **Character**: eye follow, touch reactions, **Open Studio**. (Outfits are picked in the Library.)
 - **Model**: choose the brain (local model or an API).
-- **Advanced**: **Brain quality** (her default brain at a bigger precision: a little smarter, but slower and it needs more
-  memory and a download; Mac: 4-bit, the default, 6-bit or 8-bit; PC: Q4_K_M, the default, Q5_K_M, Q6_K or Q8_0; hidden when she
-  runs another model or an API), interface size and text size, glass effects on/off, smooth edges (restart), frame rate (30-120), skip the opening, speech-card
+- **Advanced**: **Brain quality** (her default brain at Full (16-bit), 8-bit, 6-bit or 4-bit, the default; bigger is a little
+  smarter, but slower and it needs more memory and a download; Full needs 24 GB of memory and is hidden below that. Mac: MLX bf16,
+  8, 6, 4-bit; PC: GGUF BF16, Q8_0, Q6_K, Q4_K_M; hidden when she runs another model or an API), interface size and text size, glass effects on/off, smooth edges (restart), frame rate (30-120), skip the opening, speech-card
   typing speed and how long it stays, zoom limit. All apply at once except smooth edges.
 
 ## Studio (Settings > Character > Open Studio)

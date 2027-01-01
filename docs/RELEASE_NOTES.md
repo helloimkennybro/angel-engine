@@ -36,13 +36,20 @@ Everything since 1.0.0, in one release (made for Blue Archive fans first).
   longer names a breath file she doesn't have.
 
 **Quality choices**
-- **Voice quality:** on a Mac Full (F16, the default and the one checked by ear), High (Q8_0), Medium (Q6_K), Smaller (Q5_K) or Smallest
-  (Q4_K); on a PC without an NVIDIA card Full (FP32, the default) or Faster (int8, about 2.6 times faster on a processor in our test,
-  not checked by ear yet). In the first-start window (Quality) and Settings > Voice & Mic.
-- **Brain quality:** on a Mac MLX 4-bit (the default, 4.6 GB), 6-bit (6.7 GB) or 8-bit (8.7 GB); on a PC GGUF Q4_K_M (the default,
-  5.0 GB), Q5_K_M, Q6_K or Q8_0 (8.7 GB). In the first-start window and Settings > Advanced > Brain quality. Bigger is a little
-  smarter but slower and needs more memory. Each is pinned to an exact file with its checksum; hidden when she runs a model you
-  picked yourself or an API.
+- **The same precisions for her brain and her voice, on every system:** Full (16-bit), 8-bit, 6-bit and 4-bit, in the first-start
+  window (Quality) and in Settings (Voice & Mic > Voice quality, Advanced > Brain quality). Each is pinned to an exact file with its
+  checksum.
+  - **Her voice:** Full is the default and the one checked by ear. Mac: F16, Q8_0, Q6_K, Q4_K (speech.cpp). PC: Full FP32 (PyTorch);
+    8-bit is int8 on a processor (about 2.6 times faster in our test) or Q8_0 with an NVIDIA card; 6 and 4-bit are Q6_K and Q4_K on
+    speech.cpp, a 21 MB download when picked. The smaller ones are not checked by ear yet.
+  - **Her brain:** 4-bit is the default (Mac MLX 4.6 GB, PC Q4_K_M 5.0 GB), then 6-bit, 8-bit (8.7 GB) and Full (16.4 GB, shown on
+    computers with 24 GB or more). Bigger is a little smarter but slower. Hidden when she runs a model you picked or an API.
+
+**Smaller installers**
+- The Windows GPU installer no longer carries llama.cpp's CUDA build (784 MB). On a PC with an NVIDIA card its first start downloads
+  it together with her brain, and her brain runs through Vulkan until it is here. The CPU installer never needs it.
+- OpenVINO GenAI (94 MB) left both Windows installers: it is downloaded only when you pick an OpenVINO model for her brain.
+- Same models and same quality: nothing she runs by default changed.
 
 **Speed**
 - Her voice starts on the first sentence while the brain is still writing the rest, on every spoken reply.
@@ -68,7 +75,7 @@ Everything since 1.0.0, in one release (made for Blue Archive fans first).
 | File | For |
 |---|---|
 | `AngelEngine-macos-arm64.dmg` | Mac with Apple silicon (M1 or newer), macOS 14+. Open it and drag Angel Engine to Applications. The app is not notarized, see "First start on a Mac" below. |
-| `AngelEngine-windows-x64-GPU-Setup.exe` | Windows 10/11, 64-bit, with an NVIDIA graphics card: her brain runs on the card (CUDA). |
+| `AngelEngine-windows-x64-GPU-Setup.exe` | Windows 10/11, 64-bit, with an NVIDIA graphics card: her brain and voice run on the card (CUDA, downloaded at the first start). |
 | `AngelEngine-windows-x64-CPU-Setup.exe` | Windows 10/11, 64-bit, any PC (her brain on another graphics card through Vulkan, else on the processor). |
 
 The Windows installers need no administrator rights and add a Start menu shortcut and an uninstaller. SmartScreen will warn (unsigned):

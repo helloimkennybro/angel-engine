@@ -4,10 +4,11 @@ access. The macOS app is built on a Mac, the Windows one by .github/workflows/wi
     python tools/build_portable.py --target macos-arm64|windows-x64 [--variant cpu|gpu] [--out dist] [--version 1.0.0] [--dmg]
 
 Windows comes in two versions (--variant), both tuned for her brain's speed on that hardware:
-  cpu   for any PC: her brain runs on OpenVINO GenAI (int4, its own CPU kernels; prefix caching), or llama.cpp's Vulkan build when the PC
-        has a graphics card; her voice on the processor.
-  gpu   the same, plus llama.cpp's CUDA build for an NVIDIA card (falls back to Vulkan) and, on an NVIDIA PC, the first start downloads
-        torch's CUDA build so her voice runs on the card too (engine/model_packs.json "gpu-voice": too big for the installer).
+  cpu   for any PC: her brain runs on llama.cpp's Vulkan build (a graphics card, else the processor); her voice on the processor.
+        OpenVINO GenAI comes as a download when the user picks an OpenVINO model.
+  gpu   the same files; on a PC with an NVIDIA card its first start also downloads llama.cpp's CUDA build for her brain
+        (engine/model_packs.json "gpu-brain", 784 MB; Vulkan until it is here) and torch's CUDA build for her voice ("gpu-voice"). Both
+        are too big to put in an installer every PC downloads.
 
 --dmg (on a Mac) also packs the app into AngelEngine-macos-arm64.dmg. The Windows Setup.exe is made from this folder by Inno Setup
 (tools/installer_windows.iss). Windows also gets llama.cpp's official server program: it runs her brain there (MLX is Apple-only).
@@ -53,12 +54,7 @@ PBS_SHA256 = {
 }
 LLAMA_URL = 'https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-vulkan-x64.zip'     # (MIT)
 LLAMA_SHA256 = '7850b6925a12084c97f459ef95c710d979319f3fa1975d5f10f797418b9eb87a'
-LLAMA_CUDA = [   # the same llama.cpp release's CUDA 12.4 build and its runtime (any NVIDIA driver from 528 on)
-    ('https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cuda-12.4-x64.zip',
-     'a86ca76b4547d140fbd43d5410149126d15260302edc144d4f76548700269f32'),
-    ('https://github.com/ggml-org/llama.cpp/releases/download/b13810/cudart-llama-bin-win-cuda-12.4-x64.zip',
-     '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6')]
-WIN_EXTRA = ['openvino==2026.5.1', 'openvino-tokenizers==2026.5.1.0', 'openvino-genai==2026.5.1.0']   # her brain on a PC's processor
+WIN_EXTRA = []   # (OpenVINO GenAI is downloaded when the user picks an OpenVINO model: engine/model_packs.json "openvino-runtime")
 READINGS = ('readings.db', 'matrix.npy', 'readings_overrides.json', 'IPADIC_LICENSE.txt')     # how kanji are read (engine/voice/readings.py)
 APP_DIRS = ('engine', 'assets', 'docs', 'characters')
 APP_FILES = ('run.py', 'asset_downloader.py', 'requirements.txt', 'README.md', 'LICENSE', 'CHANGELOG.md')
@@ -334,23 +330,6 @@ def build_dmg(app, out):
     say('%s: %.0f MB' % (dmg, os.path.getsize(dmg) / 1e6))
 
 
-def add_llama_cuda(app):
-    """The GPU version: llama.cpp's CUDA build and the CUDA runtime it needs, beside the Vulkan one (engine/llm/llamacpp.py tries it first
-    on an NVIDIA card and falls back to Vulkan when it cannot start)."""
-    dest = os.path.join(app, 'runtime', 'llama.cpp-cuda')
-    os.makedirs(dest, exist_ok=True)
-    for url, sha in LLAMA_CUDA:
-        with zipfile.ZipFile(download(url, sha)) as z:
-            for info in z.infolist():
-                name = info.filename.rsplit('/', 1)[-1]
-                if name == 'llama-server.exe' or name.lower().endswith('.dll') or name.upper().startswith('LICENSE'):
-                    with z.open(info) as src, open(os.path.join(dest, name), 'wb') as dst:
-                        shutil.copyfileobj(src, dst)
-    if not os.path.isfile(os.path.join(dest, 'llama-server.exe')):
-        raise RuntimeError('llama-server.exe is not in the CUDA archive')
-    say('llama.cpp CUDA: %d files, %.0f MB' % (len(os.listdir(dest)), sum(os.path.getsize(os.path.join(dest, f)) for f in os.listdir(dest)) / 1e6))
-
-
 def build_windows(out, version, variant='cpu'):
     folder = os.path.join(out, NAME)
     shutil.rmtree(folder, ignore_errors=True)
@@ -360,8 +339,6 @@ def build_windows(out, version, variant='cpu'):
     install_packages(pyhome, 'windows-x64')
     add_readings(pyhome, 'windows-x64', os.path.join(folder, 'app'))
     add_llama(os.path.join(folder, 'app'))
-    if variant == 'gpu':
-        add_llama_cuda(os.path.join(folder, 'app'))
     say('pruned folders: %d' % prune(pyhome, keep=('tkinter',)))      # (the file picker on Windows: engine/app/pick.py)
     src = os.path.join(tempfile.mkdtemp(), 'launcher_windows.c')
     with open(src, 'w') as f:

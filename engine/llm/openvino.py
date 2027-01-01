@@ -31,6 +31,8 @@ class OpenVINOBackend(Backend):
         if not os.path.isfile(os.path.join(self.model_path, 'openvino_model.xml')):
             raise BackendError(f'OpenVINO model is missing: {self.model_path}')
         try:
+            from .platform import add_runtime
+            add_runtime('openvino')     # (downloaded with an OpenVINO model: engine/model_packs.json "openvino-runtime")
             import openvino_genai as ov_genai
         except ImportError as exc:
             raise BackendError('OpenVINO GenAI is not installed in this build.') from exc
@@ -83,6 +85,8 @@ class OpenVINOBackend(Backend):
     def stream_chat(self, messages, params):
         if self.pipe is None:
             raise BackendError('OpenVINO is not loaded.')
+        from .platform import add_runtime
+        add_runtime('openvino')
         import openvino_genai as ov_genai
         prompt = self.template(messages)
         cfg = ov_genai.GenerationConfig()

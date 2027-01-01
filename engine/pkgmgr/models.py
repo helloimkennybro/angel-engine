@@ -106,7 +106,8 @@ def set_quality(pack_id, path):
     if brain is not None:
         from engine.llm.config import load_config, save_config
         cfg, new = load_config(), default_brain()
-        repos = {_key_page(v) for v in brain.get('variants') or ()} | {brain['page'].split('huggingface.co/', 1)[1]}
+        base = brain.get('base_page', brain['page'])       # (a precision without a page of its own is in the pack's repository)
+        repos = {_key_page(dict(v, page=v.get('page') or base)) for v in brain.get('variants') or ()}
         if new and cfg.get('provider', 'local') == 'local' and not cfg.get('local_path') and cfg.get('repo_id') in repos:
             cfg.update(provider='local', local_path='', **new)
             save_config(cfg)
@@ -122,29 +123,52 @@ def _files(v, p):
     return v.get('files') or ([v['file']] if 'file' in v else p['files'])
 
 
-def _here_variants(p):
-    """The precisions that run on this computer's hardware (int8 voice: on a processor only, not an NVIDIA card)."""
-    vs = p.get('variants') or []
+def _here_variants(p, system=None, ram_gb=None):
+    """The precisions that run on this computer: its system (speech.cpp's 6 and 4-bit voice: Windows), its hardware (int8 voice: on a
+    processor only, not an NVIDIA card) and its memory (the full 16-bit brain needs 24 GB)."""
+    system = system or here()
+    vs = [v for v in p.get('variants') or [] if system in v.get('platforms', [system])]
     if any(v.get('accel') for v in vs):
         kind = accel()
         vs = [v for v in vs if not v.get('accel') or kind in v['accel']]
+    if any(v.get('ram_gb') for v in vs):
+        if ram_gb is None:
+            from engine.llm.platform import total_ram_gb
+            ram_gb = total_ram_gb() or 16.0
+        vs = [v for v in vs if ram_gb >= (v.get('ram_gb') or 0)]
     return vs
+
+
+def _default(vs):
+    """A pack's default precision: the one marked so, else its first."""
+    return next((v for v in vs if v.get('default')), vs[0])
+
+
+def _picked(p, system=None, ram_gb=None):
+    """The precision the user picked for a pack, of those that run here (an unknown or gone pick: its default), or None."""
+    vs = _here_variants(p, system, ram_gb)
+    if not vs:
+        return None
+    picked = quality(p['id'])
+    return next((v for v in vs if _key(v) == picked), None) or _default(vs)
 
 
 def _key_page(v):
     return str(v.get('page') or '').split('huggingface.co/', 1)[-1]
 
 
-def _variant(p):
+def _variant(p, system=None, ram_gb=None):
     """The pack as the precision the user picked (an unknown pick counts as the first, the default): its files, and its own folder
     and page when it is another repository (her brain's MLX 4/6/8-bit)."""
-    picked = quality(p['id'])
-    vs = _here_variants(p)
+    vs = _here_variants(p, system, ram_gb)
     if len(vs) < 2:                                  # (one left on this hardware: no choice to show)
         return p
-    v = next((v for v in vs if _key(v) == picked), vs[0])
-    return dict(p, files=_files(v, p), quality=v['label'], folder=v.get('folder', p['folder']), page=v.get('page', p['page']),
-                variants=vs, runtime=v.get('runtime', ''))
+    v = _picked(p, system, ram_gb)
+    out = dict(p, files=_files(v, p), quality=v['label'], folder=v.get('folder', p['folder']), page=v.get('page', p['page']),
+               variants=vs, runtime=v.get('runtime', ''), base_page=p['page'])
+    if v.get('engine'):                              # (a precision another engine runs: speech.cpp's 6 and 4-bit voice on Windows)
+        out['engine'] = v['engine']
+    return out
 
 
 def qualities(part='voice'):
@@ -154,11 +178,13 @@ def qualities(part='voice'):
     if main is None:
         return []
     out = []
+    first = _default(main['variants'])
     for v in main['variants']:
         root = folder(dict(main, folder=v.get('folder', main['folder'])))
         fs = _files(v, main)
         out.append({'pack': main['id'], 'path': _key(v), 'label': v['label'], 'size': sum(f['size'] for f in fs),
-                    'picked': v['label'] == main['quality'], 'runtime': v.get('runtime', ''),
+                    'picked': v['label'] == main['quality'], 'runtime': v.get('runtime', ''), 'default': v is first,
+                    'engine': v.get('engine', ''),
                     'here': all(os.path.isfile(os.path.join(root, *f['path'].split('/'))) for f in fs)})
     return out
 
@@ -170,7 +196,7 @@ def next_quality(part='voice'):
         return ''
     i = next((k for k, q in enumerate(qs) if q['picked']), 0)
     q = qs[(i + 1) % len(qs)]
-    set_quality(q['pack'], '' if (i + 1) % len(qs) == 0 else q['path'])
+    set_quality(q['pack'], '' if q['default'] else q['path'])
     return q['label']
 
 
@@ -190,14 +216,16 @@ def voice_model_file():
 
 def voice_engine():
     """'speechcpp' (her default voice on the Mac) or 'torch' (Windows and Linux, or a voice the user picked from Hugging Face)."""
-    return 'speechcpp' if any(p['id'] == 'voice-gguf' for p in packs()) else 'torch'
+    return 'speechcpp' if any(p['part'] == 'voice' and p.get('engine') == 'speechcpp' and p.get('quality') for p in packs()) \
+        or any(p['id'] == 'voice-gguf' for p in packs()) else 'torch'
 
 
 def voice_files():
     """The files her voice cannot start without, for the engine it runs on here."""
     if voice_engine() == 'torch':
         return [voice_model_file(), os.path.join(paths.MODELS, 'Semantic-DACVAE-Japanese-32dim', 'weights.pth')]
-    gguf = next((os.path.join(folder(p), p['files'][0]['path']) for p in packs() if p['id'] == 'voice-gguf'),
+    gguf = next((os.path.join(folder(p), p['files'][0]['path']) for p in packs()
+                 if p['id'] == 'voice-gguf' or (p['id'] == 'voice' and p.get('engine') == 'speechcpp')),
                 os.path.join(paths.MODELS, 'Irodori-TTS-v4.1-Small-MF-GGUF', 'Irodori-TTS-866M-MF-v4.1-F16.gguf'))
     if not os.path.isfile(gguf):                     # the picked precision is not downloaded (yet): one that is here keeps her talking
         here = [q for q in qualities('voice') if q['here']]
@@ -240,12 +268,15 @@ def packs(system=None, ram_gb=None):
         listed = json.load(f)['packs']
     custom = (choices().get('custom') or {})
     own_voice = isinstance(custom.get('voice'), dict) and system in custom['voice'].get('platforms', ()) and custom['voice'].get('files')
-    # her voice: speech.cpp where it is listed (the Mac), else the PyTorch runtime, which also runs a voice the user picked from
-    # Hugging Face (speech.cpp reads only its own GGUF)
-    speech = not own_voice and any(p.get('engine') == 'speechcpp' and system in p['platforms'] for p in listed)
+    # her voice: speech.cpp where it is the default (the Mac) or where the user picked one of its precisions (6 and 4-bit on Windows),
+    # else the PyTorch runtime, which also runs a voice the user picked from Hugging Face (speech.cpp reads only its own GGUF)
+    torch_voice = next((p for p in listed if p['id'] == 'voice' and system in p['platforms']), None)
+    picked = _picked(torch_voice, system, ram_gb) if torch_voice and torch_voice.get('variants') else None
+    speech_pick = bool(picked and picked.get('engine') == 'speechcpp')
+    speech = not own_voice and (speech_pick or any(p['id'] == 'voice-gguf' and system in p['platforms'] for p in listed))
     out, kind = [], None
     for p in listed:
-        if p.get('engine') == ('torch' if speech else 'speechcpp'):
+        if p.get('engine') == ('torch' if speech else 'speechcpp') and not (speech_pick and p['id'] == 'voice'):
             continue
         low, high = p.get('ram_gb') or (0, 0)
         if system not in p['platforms'] or ram_gb < low or (high and ram_gb >= high):
@@ -254,24 +285,34 @@ def packs(system=None, ram_gb=None):
             kind = kind or accel()
             if kind not in p['accel']:
                 continue
-        if p.get('build') and p['build'] != BUILD:       # (a pack only one Windows version needs: the GPU one's CUDA voice)
+        if p.get('build') and p['build'] != BUILD:       # (a pack only one Windows version needs: the GPU one's CUDA voice and brain)
             continue
+        if p.get('module'):                              # (a runtime only one kind of model needs: OpenVINO for an OpenVINO brain)
+            mine = custom.get(p['part'])
+            if not (isinstance(mine, dict) and mine.get('backend') == p['backend'] and system in mine.get('platforms', ())):
+                continue
+            from engine.llm.platform import add_runtime, _available
+            add_runtime(p['unpack'])
+            if _available(p['module']) and not os.path.isfile(os.path.join(folder(p), p['unpack'], 'READY')):
+                continue                                 # (this Python has it already: an installer from before it was a download)
+        if p.get('bundled') and os.path.isfile(os.path.join(paths.GAME, *p['bundled'].split('/'))):
+            continue                                     # (the app already carries it: 1.0's GPU installer had llama.cpp's CUDA build inside)
         if p.get('driver'):                              # (CUDA builds: the NVIDIA driver they need)
             from engine.llm.platform import nvidia_driver
             have, (lo, hi) = nvidia_driver()[1], p['driver']
             if have < lo or (hi and have >= hi):
                 continue
-        out.append(_variant(p) if p.get('variants') else p)
+        out.append(_variant(p, system, ram_gb) if p.get('variants') else p)
     for part, mine in custom.items():
         if isinstance(mine, dict) and system in mine.get('platforms', ()) and mine.get('files'):
-            out = [p for p in out if p['part'] != part or (part == 'voice' and p['id'] != 'voice')] + [mine]
+            out = [p for p in out if p['part'] != part or (part == 'voice' and p['id'] != 'voice') or p.get('unpack')] + [mine]
     return out
 
 
 def default_brain(system=None, ram_gb=None):
     """{'backend', 'repo_id', 'gguf_file'} of the brain a fresh install gets on this computer, or None."""
     for p in packs(system, ram_gb):
-        if p['part'] == 'brain':
+        if p['part'] == 'brain' and not p.get('unpack'):        # (not the program that runs it: llama.cpp's CUDA build)
             gguf = p.get('gguf_file') or next((f['path'] for f in p['files'] if f['path'].endswith('.gguf')), '')
             ov = any(f['path'] == 'openvino_model.xml' for f in p['files'])
             backend = p.get('backend') or ('openvino' if ov else 'llamacpp' if gguf else 'mlx')

@@ -903,7 +903,7 @@ class AssistantUI(GalleryMixin, DockMixin):
             qs = []
         now = next((q for q in qs if q['picked']), None)
         if now:
-            rows.append(('button', 'voice_quality', 'Voice quality', 'A smaller download sounds a little less exact.',
+            rows.append(('button', 'voice_quality', 'Voice quality', 'Full is the one checked by ear; 8, 6 and 4-bit are smaller and may sound a little less exact.',
                          '%s  ·  %s' % (now['label'], fmt_size(now['size'])), False))
         return rows
 
@@ -986,7 +986,8 @@ class AssistantUI(GalleryMixin, DockMixin):
             return []
         now = next((q for q in qs if q['picked']), None)
         pack = next((p for p in models.packs() if p['part'] == 'brain'), None)
-        repos = {str(v.get('page') or pack['page']).split('huggingface.co/', 1)[-1] for v in (pack or {}).get('variants') or ()}
+        base = (pack or {}).get('base_page') or (pack or {}).get('page', '')
+        repos = {str(v.get('page') or base).split('huggingface.co/', 1)[-1] for v in (pack or {}).get('variants') or ()}
         if not now or not brain or cfg.get('provider') != 'local' or cfg.get('local_path') or cfg.get('repo_id') not in repos:
             return []                                    # (another model or an API: its quality is the user's own pick)
         dl = getattr(self, '_bdl', None)

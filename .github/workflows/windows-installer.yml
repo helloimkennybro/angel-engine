@@ -95,8 +95,8 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
           foreach ($f in 'AngelEngine.exe','python\python.exe','app\run.py','app\runtime\llama.cpp\llama-server.exe','app\engine\voice\data\readings.db') {
             if (-not (Test-Path "$app\$f")) { throw "$f was not installed" } }
-          if ('${{ matrix.variant }}' -eq 'gpu' -and -not (Test-Path "$app\app\runtime\llama.cpp-cuda\llama-server.exe")) { throw "the GPU version has no CUDA llama.cpp" }
-          & "$app\python\python.exe" -c "import openvino_genai; print('OpenVINO GenAI', openvino_genai.__version__)"
+          if (Test-Path "$app\app\runtime\llama.cpp-cuda") { throw "CUDA llama.cpp is in the installer: it is a first-start download now" }
+          & "$app\python\python.exe" tools\_work\openvino_runtime_test.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Angel Engine\Angel Engine.lnk")) { throw "no Start menu shortcut" }
           & "$app\python\python.exe" tools\smoke_imports.py numpy PIL pyglet arcade torch transformers requests sentencepiece tkinter

@@ -4,6 +4,7 @@ import os
 import platform as host_platform
 import shutil
 import subprocess
+import sys
 import importlib.util
 
 
@@ -153,6 +154,19 @@ def accel():
     return _ACCEL
 
 
+def add_runtime(name):
+    """Put a runtime the app downloads (models/engine/runtime/<name>: OpenVINO GenAI, unpacked from its wheels) on the import path,
+    once it is fully unpacked. True when it is there."""
+    from engine import paths
+    d = os.path.join(paths.MODELS, 'runtime', name)
+    if not os.path.isfile(os.path.join(d, 'READY')):
+        return False
+    if d not in sys.path:
+        sys.path.append(d)                           # (after the app's own packages: one that is installed wins)
+        importlib.invalidate_caches()
+    return True
+
+
 def _available(module):
     try:
         return importlib.util.find_spec(module) is not None
@@ -207,6 +221,7 @@ def detect():
     else:
         recommended = '7B+'
 
+    add_runtime('openvino')                          # (a downloaded OpenVINO counts: engine/model_packs.json "openvino-runtime")
     available = {
         'mlx': apple_silicon and _available('mlx_lm'),
         'lowbit': apple_silicon and _available('mlx_lm') and _available('mlx'),

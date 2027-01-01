@@ -62,7 +62,11 @@ class LlamaCppBackend(Backend):
         roots = [self.server_dir] if self.server_dir else []
         try:
             from .platform import accel
-            if accel() == 'cuda':
+            if accel() == 'cuda':                    # (the GPU version downloads it at first start: engine/model_packs.json "gpu-brain")
+                from engine import paths
+                got = os.path.join(paths.MODELS, 'runtime', 'llama.cpp-cuda')
+                if os.path.isfile(os.path.join(got, 'READY')):     # (written once both zips are fully unpacked)
+                    roots.append(got)
                 roots.append(os.path.join(base, 'llama.cpp-cuda'))
         except Exception:
             pass
