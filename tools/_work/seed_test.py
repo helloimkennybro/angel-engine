@@ -33,14 +33,7 @@ up = json.load(open(mine, encoding='utf-8'))
 check('the new sections are the shipped ones', up.get('docks') == real.get('docks') and up.get('theme') == real.get('theme'))
 check('and everything the user had stays theirs', up.get('ui') == {'mine': 'a studio edit'})
 check('the launch after that changes nothing', run({'ANGEL_HOME': home}) == 0)
-import subprocess as _sp
-def _v120():                                        # the 1.2.0 file: its commit in the private snapshot, or in the public repo
-    for ref in ('77148e9', '1399b14'):
-        r = _sp.run(['git', '-C', GAME, 'show', ref + ':characters/yuuka/character.json'], capture_output=True, text=True)
-        if r.returncode == 0:
-            return json.loads(r.stdout)
-    raise SystemExit('the 1.2.0 character.json is not in this repository')
-v120 = _v120()
+v120 = {'docks': json.load(open(os.path.join(GAME, 'tools', '_work', 'seed_fixture_docks_1.2.0.json'), encoding='utf-8'))}   # Yuuka's 1.2.0 docks
 up['docks'] = v120['docks']
 json.dump(up, open(mine, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
 check('an untouched 1.2.0 docks section is updated to the new one', run({'ANGEL_HOME': home}) == 1
