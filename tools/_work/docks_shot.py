@@ -58,6 +58,8 @@ dl = {'zip': {'url': 'https://example.invalid/x.zip', 'size': 40_000_000}}
 pm._bundled += [
     {'id': 'camellia', 'name': 'Camellia', 'variant': 'Live2D', 'category': 'Wuthering Waves', 'author': 'shibutani', 'summary': 'From the catalog.', 'download': dl},
 ]
+if os.environ.get('GLASS') == '0':                   # the flat look (Eco mode / glass off)
+    ui.set_glass(False)
 if os.environ.get('PREVIEW') == '1':                 # README pictures: the chat bar as with a brain on, no made-up Library entries
     type(ui).chat_enabled = property(lambda _s: True)
     _update = ui.update

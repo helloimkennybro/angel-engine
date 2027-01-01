@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - **MomoTalk looks like MomoTalk.** Rebuilt from the game's own MomoTalk screen and the open-source MomoTalk editor's colours: the
   pink title bar with the bold logo, her row from the student list (picture, name, her last line, a red unread badge for replies that
@@ -8,6 +8,9 @@
   Sensei's blue bubbles, and the game's "Reply" card at the bottom with the field to type in (orange border while typing).
   New messenger style keys: list, list_active, name, muted, badge, reply, reply_border, reply_stripe, field_border, focus, and
   "reply_title". Updating from 1.2.0 gives Yuuka the new colours, unless you changed her docks yourself.
+- **MomoTalk in GelUI.** With the app's glass on (any computer not in Eco mode), MomoTalk's title bar, her row, the Reply card,
+  the field and the send button are liquid glass over the dock's glass panel; the bubbles stay solid so her messages read clearly.
+  In Eco mode (or with glass off) it is the flat MomoTalk.
 
 ## 1.2.0
 

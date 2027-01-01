@@ -277,8 +277,14 @@ class Messenger(Dock):
 
         # title bar: the logo (a person in a speech bubble, the name in heavy type) and a thin close cross
         hh = 50
-        L.fill(U.rounded(l, t - hh, r, t, R), U.a(self.c_header, al))
-        L.fill([(l, t - hh), (r, t - hh), (r, t - hh + R), (l, t - hh + R)], U.a(self.c_header, al))
+        gel = ui.gel is not None                     # GelUI on (glass setting on, not Eco mode): MomoTalk's pieces are glass
+        if gel:
+            L.glass(l + 7, t - hh + 1, r - 7, t - 5, 18, tint=self.c_header + (1.0,), alpha=p, edge=10.0, refract=8.0,
+                    frost=0.3, shadow=0.26, spread=10.0, drop=4.0, adapt=0.0, rim=1.1, spec=0.8, inner=0.10)
+            L.fill(U.rounded(l + 9, t - hh + 3, r - 9, t - 7, 16), U.a(self.c_header, al * 0.55))   # (MomoTalk pink, not frost)
+        else:
+            L.fill(U.rounded(l, t - hh, r, t, R), U.a(self.c_header, al))
+            L.fill([(l, t - hh), (r, t - hh), (r, t - hh + R), (l, t - hh + R)], U.a(self.c_header, al))
         ink = U.a(self.c_header_text, al)
         ix, iy = l + 28, t - hh / 2
         L.fill(U.circle(ix, iy + 1, 11.5, 28), ink)
@@ -296,9 +302,13 @@ class Messenger(Dock):
 
         # her row in the student list
         lh = 70
-        L.fill([(l, y - lh), (r, y - lh), (r, y), (l, y)], U.a(self.c_list, al))
         row = (l + 10, y - lh + 8, r - 10, y - 8)
-        L.fill(U.rounded(*row, 6), U.a(self.c_row, al))
+        if gel:
+            L.glass(*row, 14, tint=(255, 255, 255, 0.55), alpha=p, edge=9.0, refract=7.0, frost=0.8, shadow=0.2,
+                    spread=8.0, drop=3.0, adapt=0.4)
+        else:
+            L.fill([(l, y - lh), (r, y - lh), (r, y), (l, y)], U.a(self.c_list, al))
+            L.fill(U.rounded(*row, 6), U.a(self.c_row, al))
         av = self.avatar(max(1, round(44 * ui.k)))
         if av is not None:
             L.live(lambda av=av, x=row[0] + 8, yy=row[1] + 5: arcade.draw_texture_rect(av, arcade.LBWH(x, yy, 44, 44), alpha=int(al)))
@@ -313,32 +323,52 @@ class Messenger(Dock):
             L.fill(U.rounded(*bx, 4), U.a(self.c_badge, al))
             n = str(min(unread, 99))
             L.text(self.bold(('dock-badge', n), n, 11, (255, 255, 255), anchor_x='center'), (bx[0] + bx[2]) / 2, bx[1] + 6, p)
-        L.fill([(l, y - lh - 2), (r, y - lh - 2), (r, y - lh), (l, y - lh)], U.a(self.c_row, al))
+        if not gel:
+            L.fill([(l, y - lh - 2), (r, y - lh - 2), (r, y - lh), (l, y - lh)], U.a(self.c_row, al))
         y -= lh + 2
 
-        # the chat pane (white, the window's lower corners round)
-        L.fill(U.rounded(l, b, r, y, R), U.a(self.c_back, al))
-        L.fill([(l, y - R), (r, y - R), (r, y), (l, y)], U.a(self.c_back, al))
+        # the chat pane (white, the window's lower corners round; with glass, a light veil over the panel's frost)
+        if gel:
+            L.fill(U.rounded(l + 4, b + 2, r - 4, y - 2, R), U.a(self.c_back, al * 0.42))
+        else:
+            L.fill(U.rounded(l, b, r, y, R), U.a(self.c_back, al))
+            L.fill([(l, y - R), (r, y - R), (r, y), (l, y)], U.a(self.c_back, al))
 
         # the Reply box: the game's reply card, with a field in place of the choices
         rb = (l + 12, b + 12, r - 12, b + 104)
-        L.fill(U.rounded(*rb, 10), U.a(self.c_reply, al))
-        L.outline(U.rounded(*rb, 10), U.a(self.c_reply_line, al), 1.0)
+        if gel:
+            L.glass(*rb, 16, tint=self.c_reply + (0.9,), alpha=p, edge=9.0, refract=7.0, frost=0.85, shadow=0.22,
+                    spread=10.0, drop=4.0, adapt=0.4)
+            L.fill(U.rounded(rb[0] + 2, rb[1] + 2, rb[2] - 2, rb[3] - 2, 14), U.a(self.c_reply, al * 0.35))
+        else:
+            L.fill(U.rounded(*rb, 10), U.a(self.c_reply, al))
+            L.outline(U.rounded(*rb, 10), U.a(self.c_reply_line, al), 1.0)
         L.fill([(rb[0] + 14, rb[3] - 30), (rb[0] + 17, rb[3] - 30), (rb[0] + 17, rb[3] - 12), (rb[0] + 14, rb[3] - 12)],
                U.a(self.c_stripe, al))
         L.text(self.bold(('dock-reply', self.reply_title), self.reply_title, 12.5, self.c_name), rb[0] + 24, rb[3] - 26, p)
         L.line(rb[0] + 14, rb[3] - 36, rb[2] - 14, rb[3] - 36, U.a(self.c_grey, al * 0.6), 1.0)
         fb = (rb[0] + 14, rb[1] + 10, rb[2] - 14, rb[1] + 48)
-        L.fill(U.rounded(fb[0], fb[1] - 2, fb[2], fb[3] - 2, 9), U.a((0, 0, 0), al * 0.10))
-        L.fill(U.rounded(*fb, 9), U.a((255, 255, 255), al))
-        L.outline(U.rounded(*fb, 9), U.a(self.c_focus if self.input.focus else self.c_field_line, al), 1.6)
+        if gel:
+            L.glass(*fb, 14, tint=(255, 255, 255, 0.80), alpha=p, edge=7.0, refract=5.0, frost=0.9, shadow=0.18,
+                    spread=6.0, drop=2.0, adapt=0.3)
+            if self.input.focus:
+                L.outline(U.rounded(*fb, 14), U.a(self.c_focus, al), 1.6)
+        else:
+            L.fill(U.rounded(fb[0], fb[1] - 2, fb[2], fb[3] - 2, 9), U.a((0, 0, 0), al * 0.10))
+            L.fill(U.rounded(*fb, 9), U.a((255, 255, 255), al))
+            L.outline(U.rounded(*fb, 9), U.a(self.c_focus if self.input.focus else self.c_field_line, al), 1.6)
         can = bool(self.input.text.strip())
         sc = (fb[2] - 20, (fb[1] + fb[3]) / 2)
         self.input.draw(L, fb[0] + 14, fb[1], sc[0] - 18, fb[3], p)
         ui.hit((fb[0], fb[1], sc[0] - 16, fb[3]), 'dock:field', 'text')
-        L.fill(U.circle(*sc, 13, 26), U.a(self.c_me if can else self.c_reply_line, al))
+        if gel:
+            L.glass(*ui.jel('dock:send', (sc[0] - 14, sc[1] - 14, sc[0] + 14, sc[1] + 14), grow=0.08, squash=0.16), 14,
+                    tint=(self.c_me + (0.88,)) if can else (255, 255, 255, 0.30), alpha=p, edge=7.0, refract=6.0, frost=0.4,
+                    shadow=0.30, spread=7.0, drop=3.0, adapt=0.0, rim=1.3, spec=0.9, inner=0.14)
+        else:
+            L.fill(U.circle(*sc, 13, 26), U.a(self.c_me if can else self.c_reply_line, al))
         L.fill([(sc[0] - 4.5, sc[1] - 5.5), (sc[0] + 6, sc[1]), (sc[0] - 4.5, sc[1] + 5.5), (sc[0] - 2.2, sc[1])],
-               U.a((255, 255, 255), al))
+               U.a((255, 255, 255) if (can or not gel) else self.c_grey, al))
         ui.hit((sc[0] - 16, sc[1] - 16, sc[0] + 16, sc[1] + 16), 'dock:send')
 
         # the thread

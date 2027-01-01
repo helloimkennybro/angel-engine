@@ -1,23 +1,23 @@
-# Angel Engine 1.2.0
+# Angel Engine 2.1.0
 
-## What's new in 1.2.0
+## What's new in 2.1.0
 
-* **Docks: little apps that belong to her.** Round buttons under the gear open a panel beside her. Yuuka has two:
-  * **MomoTalk.** Text her like in Blue Archive: she texts back in short bubbles and doesn't say it out loud. Same conversation as the chat.
-  * **Seminar Ledger.** She is Seminar's treasurer: write down what you spent, see the month against her budget, and hear what she
-    thinks of it (in her own voice).
-* **Her colours.** The app takes her accent colour and changes with her: blue for Yuuka, violet for Pajama Yuuka. Pick your own in
-  Settings > Appearance any time; the first swatch goes back to hers.
-* **Categories in the Library.** Characters are sorted by where they are from (Blue Archive, Wuthering Waves, Original...).
-* **Made for Blue Archive fans first.** Yuuka and two Blue Archive menu tracks, Constant Moderato and Aoharu (Settings > Scene > Menu
-  music). Characters from other games and creators come through the Library.
-* **Pick her voice quality:** Full (F16, the default), High, Medium, Smaller or Smallest, in the first-start window and in Settings >
-  Voice & Mic. Only Full has been checked by ear; the smaller ones download less (down to about half).
-* **A first-start window that looks like the app.**
-* **Faster replies after the first launch:** her first word after about 1 s instead of 5-10 s on a 16 GB Mac.
-* **Camellia is a Library character, as intended**, and installing her works (it stopped with an error before).
-* **Windows:** her voice no longer hangs at start on some PCs.
-* **Licence:** MIT. The `ffmpeg` program inside the apps comes with its GPL licence texts and source links (`docs/third_party/ffmpeg/`).
+* **MomoTalk that looks like MomoTalk.** Rebuilt from Blue Archive's own MomoTalk screen: the pink bar with the logo, her row from
+  the student list with a red unread badge, her picture and name on her messages, slate and blue bubbles with their tails, and the
+  game's Reply card to type in.
+* **In GelUI glass** on computers that run the app's glass effects (not in Eco mode): the bar, her row, the Reply card and the send
+  button are liquid glass. In Eco mode it is the flat version.
+* Updating from 1.2.0 gives Yuuka the new MomoTalk colours, unless you changed her docks yourself.
+
+## Also in 2.1 (from 1.2.0)
+
+* **Docks: little apps that belong to her.** Yuuka has MomoTalk (text her; she texts back without speaking) and the **Seminar
+  Ledger** (log what you spend; she comments in her own voice).
+* **Her colours.** The app follows her accent colour: blue for Yuuka, violet for Pajama Yuuka.
+* **Categories in the Library** (Blue Archive, Wuthering Waves, Original...).
+* **Made for Blue Archive fans first**, with Constant Moderato and Aoharu as menu music; other games' characters come through the Library.
+* **Pick her voice quality**, a first-start window in the app's look, faster replies after the first launch, Camellia as a Library
+  character, a Windows voice start fix, and the MIT licence.
 
 
 > **A fan project, made for fun.** It still has rough edges (see Known problems). Your chats and settings live in the Angel Engine folder,
