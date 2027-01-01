@@ -31,6 +31,10 @@ The same character talks, remembers, reacts to touch, speaks aloud in a cloned v
   in each character's `assets.json`, or imported from an archive you got from the creator's shop. See `docs/PACKAGES.md`.
 - **Local by default.** The brain (a small local model), the voice and the chats all run and stay on your computer.
 
+## How it was made
+
+AI is involved heavily with the coding process. This started as a joke for a birthday present for my friend. And I wanna prototype it fast, so this is how I made Angel Engine. All progress are supervised (By me) and checked and verified before sent to release.
+
 ## Quick start
 
 1. `pip install -r requirements.txt` (Python 3.12; Windows with an NVIDIA GPU: install torch's CUDA build first, see the file).
