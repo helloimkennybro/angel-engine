@@ -81,6 +81,8 @@ class LineStream:
 
 SENTENCE = re.compile(r'[^。！？!?…]+[。！？!?…]*')   # the voice server's sentence split (voice_server.split_sentences)
 FIRST_MIN_CHARS = 8                  # = voice_server.FIRST_MIN_CHARS: a shorter first sentence is voiced together with the next one
+PHRASE_MIN_CHARS = 6                 # = voice_server.PHRASE_MIN_CHARS / PHRASE_REST_CHARS ("Start on her first phrase")
+PHRASE_REST_CHARS = 4
 
 
 class FirstSentence:
@@ -90,9 +92,10 @@ class FirstSentence:
     she only starts sooner. A shorter first sentence is voiced with what follows it there, so then nothing goes early.
     Same interface as LineStream: feed(text, final) -> groups (raw text, lines keep their [emotion level] tag)."""
 
-    def __init__(self):
+    def __init__(self, phrase=False):
         self.text = ''
         self.cut = None               # None: undecided; 0: nothing goes early; >0: characters of self.text already given
+        self.phrase = phrase          # "Start on her first phrase": the words through the first 、 go first (voice_server.first_phrase)
 
     def _first(self):
         """The length of the raw prefix (tag + first sentence) that may go now, 0 if it never can, None if not known yet."""
@@ -105,6 +108,10 @@ class FirstSentence:
             return None if nl < 0 and len(line) < 40 and line.lstrip().startswith('[') or not line.strip() else 0
         body = line[tag.end():]
         jp, delim, _en = body.partition(DELIM[0])
+        if self.phrase:
+            n = self._phrase(jp, bool(delim) or nl >= 0)
+            if n is None or n > 0:
+                return None if n is None else lead + tag.end() + n
         found = SENTENCE.findall(jp)
         if not found:
             return None if nl < 0 and not delim else 0
@@ -115,6 +122,24 @@ class FirstSentence:
         if len(first.strip()) < FIRST_MIN_CHARS or not JAPANESE.search(first) or first.rstrip()[-1] not in '。！？!?…':
             return 0
         return lead + tag.end() + jp.index(first) + len(first)
+
+    def _phrase(self, jp, line_done):
+        """Where the first phrase of `jp` ends (its length in jp, through the 、) when it goes first, None while that is not known
+        yet, 0 when it does not (then the first sentence decides, as without the setting). The voice server cuts the same phrase
+        out of the whole reply (voice_server.first_phrase: the first 、 of the first sentence, at least PHRASE_MIN_CHARS before it
+        and PHRASE_REST_CHARS after it), so both ways give the same takes."""
+        ws = len(jp) - len(jp.lstrip())
+        m = SENTENCE.match(jp.lstrip())
+        first = m.group(0).strip() if m else ''
+        ended = first[-1:] in ('。', '！', '？', '!', '?', '…') or line_done
+        i = first.find('、')
+        if i < 0:
+            return 0 if ended else None
+        if i + 1 < PHRASE_MIN_CHARS:
+            return 0
+        if len(first) - (i + 1) >= PHRASE_REST_CHARS:
+            return ws + jp.lstrip().index(first) + i + 1
+        return 0 if ended else None
 
     def feed(self, text, final=False):
         self.text += text

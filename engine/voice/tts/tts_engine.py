@@ -85,6 +85,10 @@ class TTSEngine:
             checkpoint=model, model_device=self.device, model_precision=half,
             codec_repo=codec, codec_device=self.device, codec_precision=half))
         _timeline('voice: runtime loaded (%.2f s)' % (time.perf_counter() - t0))
+        self.int8 = self.device == 'cpu' and os.environ.get('ANGEL_VOICE_RUNTIME', '') == 'int8'
+        if self.int8:                                     # the user's "Faster (int8)" pick on a processor: her generator's Linear
+            self._quantize()                              # layers in int8 (dynamic), the codec as it is; not the default sound
+            _timeline('voice: int8 generator (%.2f s)' % (time.perf_counter() - t0))
         dec = self.rt.codec.model.decoder
         fast_convtr.fold_weight_norm(dec)
         fast_convtr.convert(dec)
@@ -99,6 +103,19 @@ class TTSEngine:
         _timeline('voice: ref latents installed (%.2f s)' % (time.perf_counter() - t0))
         self.breath = breath.Breath()                        # the vocoder's missing breath (runtime/breath.py)
         self.load_seconds = time.perf_counter() - t0
+
+    def _quantize(self):
+        """torch's dynamic int8 quantization of the nn.Linear layers in the generator's diffusion blocks (the part that runs 8
+        times per sentence): weights stored in int8, activations quantized per call. The encoders stay as they are (they run
+        once per sentence, and one of them reads its layer's weight directly). Processor only (fbgemm / x86 on a PC, qnnpack
+        on ARM)."""
+        import torch.nn as nn
+        engines = torch.backends.quantized.supported_engines
+        for name in ('x86', 'fbgemm', 'qnnpack'):
+            if name in engines:
+                torch.backends.quantized.engine = name
+                break
+        torch.ao.quantization.quantize_dynamic(self.rt.model.blocks, {nn.Linear}, dtype=torch.qint8, inplace=True)
 
     def synthesize(self, text, refs=None, caption=None, *, seed=None, num_steps=STEPS, duration_scale=1.0,
                    ref_embed=None):

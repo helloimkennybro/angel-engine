@@ -130,8 +130,20 @@ jobs:
           $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
           New-Item -ItemType Directory -Force $env:ANGEL_HOME | Out-Null
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          # (diagnosis: every 5 s, the processes using the processor, cumulative CPU seconds; the software renderer
+          # (llvmpipe) runs inside the app's own process on this machine, which has no graphics card)
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $cpu = Start-Job -ArgumentList "$PWD\shots\cpu.log" -ScriptBlock { param($log)
+            while ($true) {
+              $t = Get-Date -Format HH:mm:ss
+              Get-Process | Where-Object { $_.CPU -gt 2 } | Sort-Object CPU -Descending | Select-Object -First 6 |
+                ForEach-Object { "$t $($_.Name)[$($_.Id)] $([math]::Round($_.CPU, 1)) s" } | Out-File -Append -Encoding utf8 $log
+              Start-Sleep 5 } }
           & "$app\python\python.exe" tools\installed_test.py --app "$app\app" --shots "$PWD\shots" --minutes 40
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $code = $LASTEXITCODE
+          Stop-Job $cpu; Remove-Job $cpu
+          if (Test-Path shots\cpu.log) { & "$app\python\python.exe" -c "import re,sys,collections`nrows=[l.split() for l in open(r'shots\cpu.log',encoding='utf-8-sig') if l.strip()]`nlast={};share=collections.Counter();prev=None`nfor t,name,sec,_ in rows:`n    v=float(sec);d=v-last.get(name,v);last[name]=v;share[name]+=max(d,0)`ntot=sum(share.values()) or 1`nprint('CPU use during the test (processor seconds, share):')`n[print('  %-28s %8.1f s  %4.1f%%' % (n,s,100*s/tot)) for n,s in share.most_common(8)]" }
+          if ($code -ne 0) { exit 1 }
       - name: Lecture mode (a long explanation spoken while she writes)
         shell: pwsh
         env:

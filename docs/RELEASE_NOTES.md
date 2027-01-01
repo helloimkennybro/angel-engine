@@ -1,15 +1,19 @@
-# Angel Engine 2.1.1
+# Angel Engine 2.1.2
 
-## What's new in 2.1.1
+## What's new in 2.1.2
 
-* **Jiggle physics removed from Yuuka.** Yuuka and Pajama Yuuka no longer have chest physics, a chest touch area or chest lines.
-  Updating removes them from your copy too, including Studio edits of them.
-* **Chest physics and chest touch are for adult characters only**, and only when the character's package says so. Camellia (an
-  adult character from the Library) keeps her chest touch and now bounces on her model's own physics when poked.
-* **Faster replies on a Mac.** Her first spoken reply after launch starts about twice as fast (first sound about 2 s after sending
-  in our tests, down from about 4 s), and a reply after a pause no longer starts slower. Her voice starts on the first sentence
-  while the brain writes the rest.
-* **PCs without a graphics card:** subtitles wait until her voice has started, so they don't slow it down.
+* **Pick her brain's quality.** In the first-start window (Quality) and in Settings > Advanced > Brain quality: on a Mac 4-bit (the
+  default), 6-bit or 8-bit; on a PC Q4_K_M (the default), Q5_K_M, Q6_K or Q8_0. Bigger is a little smarter, but slower, needs more
+  memory and is a bigger download.
+* **A faster voice choice for PCs without an NVIDIA card:** Settings > Voice & Mic > Voice quality > Faster (int8), about 2.6
+  times faster on a processor in our test. Not checked by ear yet; Full stays the default.
+* **Start on her first phrase** (Settings > Voice & Mic, off by default): she starts speaking on the words before her first comma
+  instead of waiting for the whole first sentence. Off until it has been checked by ear.
+
+## From 2.1.1
+
+* **Jiggle physics removed from Yuuka**; chest physics and chest touch are for adult characters only (Camellia keeps hers).
+* **Faster replies on a Mac**, and subtitles that wait for her voice on PCs without a graphics card.
 
 ## From 2.1.0
 

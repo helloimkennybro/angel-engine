@@ -94,31 +94,73 @@ def quality(pack_id):
 
 
 def set_quality(pack_id, path):
-    """Pick one of a pack's precisions ('' or its default file: back to the default)."""
+    """Pick one of a pack's precisions ('' or its default: back to the default). Her brain's pick is also what the app loads
+    (data/llm.json), unless the user chose another model or an API for it."""
     q = dict(choices().get('quality') or {})
     if path:
         q[pack_id] = path
     else:
         q.pop(pack_id, None)
     save_choices(quality=q)
+    brain = next((p for p in packs() if p['id'] == pack_id and p['part'] == 'brain'), None)
+    if brain is not None:
+        from engine.llm.config import load_config, save_config
+        cfg, new = load_config(), default_brain()
+        repos = {_key_page(v) for v in brain.get('variants') or ()} | {brain['page'].split('huggingface.co/', 1)[1]}
+        if new and cfg.get('provider', 'local') == 'local' and not cfg.get('local_path') and cfg.get('repo_id') in repos:
+            cfg.update(provider='local', local_path='', **new)
+            save_config(cfg)
+
+
+def _key(v):
+    """What identifies a precision in the user's choices: its 'key', else its one file's path (her voice's GGUF files)."""
+    return v['key'] if 'key' in v else v['file']['path']
+
+
+def _files(v, p):
+    """A precision's files: its own, or (a way of running the same files, like int8) its pack's."""
+    return v.get('files') or ([v['file']] if 'file' in v else p['files'])
+
+
+def _here_variants(p):
+    """The precisions that run on this computer's hardware (int8 voice: on a processor only, not an NVIDIA card)."""
+    vs = p.get('variants') or []
+    if any(v.get('accel') for v in vs):
+        kind = accel()
+        vs = [v for v in vs if not v.get('accel') or kind in v['accel']]
+    return vs
+
+
+def _key_page(v):
+    return str(v.get('page') or '').split('huggingface.co/', 1)[-1]
 
 
 def _variant(p):
-    """The pack with the file of the precision the user picked (an unknown pick counts as the default)."""
+    """The pack as the precision the user picked (an unknown pick counts as the first, the default): its files, and its own folder
+    and page when it is another repository (her brain's MLX 4/6/8-bit)."""
     picked = quality(p['id'])
-    v = next((v for v in p.get('variants') or () if v['file']['path'] == picked), None)
-    return dict(p, files=[v['file']], quality=v['label']) if v else dict(p, quality=p['variants'][0]['label'])
+    vs = _here_variants(p)
+    if len(vs) < 2:                                  # (one left on this hardware: no choice to show)
+        return p
+    v = next((v for v in vs if _key(v) == picked), vs[0])
+    return dict(p, files=_files(v, p), quality=v['label'], folder=v.get('folder', p['folder']), page=v.get('page', p['page']),
+                variants=vs, runtime=v.get('runtime', ''))
 
 
 def qualities(part='voice'):
     """[{'path', 'label', 'size', 'here', 'picked'}] for this computer's pack of `part` that comes at several precisions, or []
     (none listed here, or the user picked their own model)."""
-    main = next((p for p in packs() if p['part'] == part and p.get('variants') and not p.get('custom')), None)
+    main = next((p for p in packs() if p['part'] == part and p.get('quality') and not p.get('custom')), None)
     if main is None:
         return []
-    root, now = folder(main), main['files'][0]['path']
-    return [{'pack': main['id'], 'path': v['file']['path'], 'label': v['label'], 'size': v['file']['size'], 'picked': v['file']['path'] == now,
-             'here': os.path.isfile(os.path.join(root, *v['file']['path'].split('/')))} for v in main['variants']]
+    out = []
+    for v in main['variants']:
+        root = folder(dict(main, folder=v.get('folder', main['folder'])))
+        fs = _files(v, main)
+        out.append({'pack': main['id'], 'path': _key(v), 'label': v['label'], 'size': sum(f['size'] for f in fs),
+                    'picked': v['label'] == main['quality'], 'runtime': v.get('runtime', ''),
+                    'here': all(os.path.isfile(os.path.join(root, *f['path'].split('/'))) for f in fs)})
+    return out
 
 
 def next_quality(part='voice'):
@@ -130,6 +172,12 @@ def next_quality(part='voice'):
     q = qs[(i + 1) % len(qs)]
     set_quality(q['pack'], '' if (i + 1) % len(qs) == 0 else q['path'])
     return q['label']
+
+
+def runtime(part='voice'):
+    """How the picked precision runs when it is a way of running the same files rather than other files ('int8': her voice quantized
+    on a processor), or ''."""
+    return next((p.get('runtime', '') for p in packs() if p['part'] == part and p.get('quality')), '')
 
 
 def voice_model_file():

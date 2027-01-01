@@ -774,8 +774,9 @@ class Viewer(arcade.Window):
             self._active_chat = request
             self._chat_response = ''
             self._chat_tokens = 0
-            self._lecture = {'stream': LineStream() if lecture else FirstSentence(), 'rid': None, 'n': 0, 'lines': [], 'started': 0,
-                             'dups': 0, 'halt': False, 'asked': set(), 'lecture': lecture} if (lecture or quick) else None
+            phrase = bool(not lecture and self.ui is not None and self.ui.settings.get('first_phrase'))
+            self._lecture = {'stream': LineStream() if lecture else FirstSentence(phrase), 'rid': None, 'n': 0, 'lines': [], 'started': 0,
+                             'dups': 0, 'halt': False, 'asked': set(), 'lecture': lecture, 'phrase': phrase} if (lecture or quick) else None
             self._sync_chat_waiting()
             self.ctrl.think()
         elif not self.llm.loading and not self.llm.busy:
@@ -884,7 +885,7 @@ class Viewer(arcade.Window):
         speak = self.voice is not None and self.ui is not None and self.ui.settings['speak'] and not texted
         if speak:
             try:
-                self._voice_chat_rid = self.voice.say(spoken_text, face=face_lines)
+                self._voice_chat_rid = self.voice.say(spoken_text, face=face_lines, phrase=bool(self.ui.settings.get('first_phrase')))
             except Exception:
                 self.ui.toast('The voice could not start this reply; showing it as text.')
                 speak = False
@@ -1000,7 +1001,8 @@ class Viewer(arcade.Window):
         raw_reply = '\n'.join(raw for *_rest, raw in lines)
         try:
             if st['rid'] is None:
-                st['rid'] = self._voice_chat_rid = self.voice.say(spoken_text, face=face_lines, part=0, final=final)
+                st['rid'] = self._voice_chat_rid = self.voice.say(spoken_text, face=face_lines, part=0, final=final,
+                                                                   phrase=st.get('phrase', False))
                 if self.ui:
                     self.ui.pending = None
                     self.ui.add('yuuka', japanese, spoken=True, english=english, emotion=lines[0][0], raw=raw_reply)

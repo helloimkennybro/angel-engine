@@ -1,6 +1,6 @@
 # Angel Engine
 
-> **Version 2.1.1, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
+> **Version 2.1.2, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
 > [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`.
 
 **Made for Blue Archive fans first.** Angel Engine starts with Hayase Yuuka (both her outfits ship with the app) and Blue Archive's

@@ -118,7 +118,7 @@ def _model_installed(entry):
     return installed(entry)
 
 
-DEFAULTS = {'bubble': True, 'save': True, 'background': True, 'speak': True, 'lecture': False,
+DEFAULTS = {'bubble': True, 'save': True, 'background': True, 'speak': True, 'lecture': False, 'first_phrase': False,
             'voice': 1.0, 'music': 1.0, 'follow': True, 'touch': True,
             'character': None, 'accent': '#4984E8', 'accent_follow': True, 'subtitles': 'Both', 'bg_image': '', 'music_file': '', 'menu_track': '',  # selected UI accent
             # Advanced (sliders hold 0..1; SLIDER_RANGE says what that means)
@@ -974,6 +974,70 @@ class AssistantUI(GalleryMixin, DockMixin):
             self.toast('Downloading her voice at %s. She keeps the one she has until then.' % label, 5)
         else:
             self.toast('Her voice at %s: used from the next launch.' % label, 5)
+
+    def _brain_quality_rows(self):
+        """Settings > Advanced > Brain quality: the precision of her default brain (Mac: MLX 4/6/8-bit; PC: GGUF Q4_K_M ... Q8_0).
+        Hidden when she runs another model or an API."""
+        try:
+            from engine.pkgmgr import fmt_size, models
+            qs = models.qualities('brain')
+            cfg, brain = self.win.llm.config, models.default_brain()
+        except Exception:
+            return []
+        now = next((q for q in qs if q['picked']), None)
+        pack = next((p for p in models.packs() if p['part'] == 'brain'), None)
+        repos = {str(v.get('page') or pack['page']).split('huggingface.co/', 1)[-1] for v in (pack or {}).get('variants') or ()}
+        if not now or not brain or cfg.get('provider') != 'local' or cfg.get('local_path') or cfg.get('repo_id') not in repos:
+            return []                                    # (another model or an API: its quality is the user's own pick)
+        dl = getattr(self, '_bdl', None)
+        if dl and dl['state'] == 'downloading':
+            return [('button', 'brain_quality', 'Brain quality', 'Downloading %s: %d%%. She keeps her brain until it is here.'
+                     % (dl['label'], 100 * dl['done'] / max(1, dl['total'])), 'Pause', False)]
+        note = dl['err'] if dl and dl.get('err') else 'Bigger is a little smarter, but slower and needs more memory.'
+        return [('button', 'brain_quality', 'Brain quality', note, '%s  ·  %s' % (now['label'], fmt_size(now['size'])), False)]
+
+    def _brain_quality(self):
+        """The next precision of her brain. One that is here loads now; one that is not is downloaded first (she keeps talking with the
+        brain she has), then loads."""
+        from engine.pkgmgr import models
+        dl = getattr(self, '_bdl', None)
+        if dl and dl['state'] == 'downloading':
+            dl['cancel'].set()
+            return
+        manager = self.win.llm
+        label = models.next_quality('brain')
+        if not label:
+            return
+        brain = models.default_brain()
+        pack = next(p for p in models.packs() if p['part'] == 'brain')
+        need = sum(f['size'] for f in models.missing_files(pack))
+
+        def switch():
+            manager.update_config(provider='local', local_path='', **brain)
+            manager.load_async()
+            self.toast('Her brain at %s: loading it now.' % label, 5)
+        if not need:
+            return switch()
+        problem = models.disk_problem(need)
+        if problem:
+            self.toast(problem)
+            return
+        dl = self._bdl = {'state': 'downloading', 'label': label, 'done': 0, 'total': need, 'err': '', 'cancel': threading.Event()}
+        self.toast('Downloading her brain at %s. She keeps the one she has until then.' % label, 5)
+
+        def work():
+            try:
+                rep = models.fetch('brain', cancel=dl['cancel'], progress=lambda info: dl.update(done=info['done']))
+                if rep['cancelled']:
+                    dl.update(state='paused', err='Paused: what arrived is kept. Click again to go on.')
+                elif rep['failed'] or rep['nolink']:
+                    dl.update(state='error', err='Some files did not download (%s).' % ((rep['failed'] or [('', 'no link')])[0][1]))
+                else:
+                    dl['state'] = 'done'
+            except Exception as ex:
+                dl.update(state='error', err='%s: %s' % (type(ex).__name__, ex))
+            pyglet.clock.schedule_once(lambda _dt: switch() if dl['state'] == 'done' else None, 0)
+        threading.Thread(target=work, daemon=True, name='brain-quality').start()
 
     def _voice_install(self):
         """Download her voice (and, on the GPU version, its graphics-card runtime) in a thread; then start it without a restart."""
@@ -2065,7 +2129,7 @@ class AssistantUI(GalleryMixin, DockMixin):
                 ('slider', 'music', 'Music volume', 'It dips while she talks.')],
             'Advanced': [
                 ('button', 'eco', 'Eco mode', 'For slower computers: 30 fps, flat panels, the small translator, a smaller brain window.  Now: ' + eco.describe(self.settings),
-                 str(self.settings.get('eco', 'auto')).title(), False),
+                 str(self.settings.get('eco', 'auto')).title(), False)] + self._brain_quality_rows() + [
                 ('toggle', 'glass', 'Glass effects', 'Blurred, refracting panels. Off: plain translucent panels, less GPU work.'),
                 ('toggle', 'smooth_edges', 'Smooth edges', 'Extra edge smoothing on her art. Needs a restart; costs about 145 MB.'),
                 ('slider', 'frame_rate', 'Frame rate', 'Lower is cooler; higher is smoother.'),
@@ -2084,6 +2148,7 @@ class AssistantUI(GalleryMixin, DockMixin):
             'Voice & Mic': [
                 ('toggle', 'speak', 'Speak replies', 'Off: she answers in text only.'),
                 ('toggle', 'lecture', 'Lecture mode', 'Long explanations, spoken while she writes. Stop with Cmd/Ctrl+.'),
+                ('toggle', 'first_phrase', 'Start on her first phrase', 'Her voice starts on the words before the first comma: sooner, but that pause can sound different.'),
                 ('slider', 'voice', 'Voice volume', ''),
                 ('slider', 'music', 'Music volume', 'Background music; it dips while she talks.'),
                 ('info', 'mic', 'Microphone', '', self.mic.name or 'Not found')] + self._voice_row(),
@@ -2687,6 +2752,8 @@ class AssistantUI(GalleryMixin, DockMixin):
             self._voice_install()
         elif name == 'btn:voice_quality':
             self._voice_quality()
+        elif name == 'btn:brain_quality':
+            self._brain_quality()
         elif name == 'btn:eco':
             self.set('eco', eco.next_mode(self.settings))
             self.toast('Eco mode: ' + eco.describe(self.settings))

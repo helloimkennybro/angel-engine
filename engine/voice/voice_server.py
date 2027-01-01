@@ -58,6 +58,14 @@ RUN_MAX_CHARS = 100                    # same-emotion sentences merge into one t
 LOUDNESS = -16.0                       # every sentence at this loudness (LUFS; the codec's own level, ~-15.6)
 FIRST_SPLIT = os.environ.get('ANGEL_FIRST_SPLIT', '1') != '0'    # her FIRST sentence is its own take, so her voice starts when it is ready
 FIRST_MIN_CHARS = 8                    # (not when it is a few words only: those are rendered together with the next one, it sounds better)
+# "Start on her first phrase" (off unless the user turns it on, after listening): the first sentence of a reply is cut at its first
+# 、 when the words before it are PHRASE_MIN_CHARS or more and PHRASE_REST_CHARS or more follow, and that phrase is its own take,
+# so her voice starts sooner. A take ending in 、 is followed by PHRASE_PAUSE, not PAUSE. The same cut whether the reply comes
+# whole or streamed (engine/app/lecture.py FirstSentence cuts it the same way), so the takes are the same either way.
+FIRST_PHRASE = os.environ.get('ANGEL_FIRST_PHRASE', '0') == '1'
+PHRASE_MIN_CHARS = 6
+PHRASE_REST_CHARS = 4
+PHRASE_PAUSE = 0.10
                                        # instead of when the whole reply is rendered; the rest still merges into one take (continuous prosody)
 EDGE = (0.02, 0.06)                    # silence kept before / after the voice of each sentence (s)
 log = logging.getLogger('voice_server')
@@ -139,6 +147,14 @@ def _lipsync(text):
         return text
 
 
+def first_phrase(sentence):
+    """The length of the first phrase of `sentence` (through its first 、) when it may be its own take, else 0."""
+    i = sentence.find('、')
+    if i < 0 or i + 1 < PHRASE_MIN_CHARS or len(sentence) - (i + 1) < PHRASE_REST_CHARS:
+        return 0
+    return i + 1
+
+
 def split_tagged(text, emotion='neutral', intensity=0.6):
     """Text with [emotion] / [emotion 0.7] tags -> [(sentence, emotion, intensity), ...]. A tag holds until the next
     one; a tag without a number keeps the request's intensity; intensities are clamped to 0..1."""
@@ -177,9 +193,9 @@ def voiced_range(y, sr, top_db=40.0):
     return loud[0] * hop, min(len(y), loud[-1] * hop + win)
 
 
-def finish(audio, sr, last):
+def finish(audio, sr, last, pause=None):
     """One synthesized sentence -> what is played: presence EQ, trimmed to its voice (+EDGE), at LOUDNESS, peaks <= 0.98,
-    then the pause before the next sentence."""
+    then the pause before the next sentence (PAUSE, or `pause`)."""
     from runtime import audio_io
     a, b = voiced_range(audio, sr)
     if b <= a:
@@ -190,7 +206,7 @@ def finish(audio, sr, last):
     peak = float(np.abs(y).max())
     if peak > 0.98:                                  # keep headroom: never write clipped samples
         y = y * (0.98 / peak)
-    pause = 0.0 if last else PAUSE
+    pause = 0.0 if last else PAUSE if pause is None else pause
     return np.concatenate([y, np.zeros(int(pause * sr), np.float32)]).astype(np.float32)
 
 
@@ -484,6 +500,13 @@ def main():
                 items = []                           # the model's last line was dropped: end the speech with a short silence
             else:
                 items = split_tagged(msg['text'], msg.get('emotion') or 'neutral', float(msg.get('intensity', 0.6)))
+            phrased = False
+            if msg.get('phrase', FIRST_PHRASE) and part == 0 and items:
+                n = first_phrase(items[0][0])
+                if n:                                # the first phrase goes alone (streamed, it already came alone)
+                    s0, e0, k0 = items[0]
+                    items = [(s0[:n], e0, k0), (s0[n:], e0, k0)] + items[1:]
+                phrased = bool(n) or items[0][0].rstrip().endswith('、')
             sentences = [x[0] for x in items]
             if not sentences and not (final and st['sent'] > 0):
                 raise ValueError('nothing to say')
@@ -493,7 +516,9 @@ def main():
                             rid, unknown, ', '.join(voice.names()))
                 items = [(t, 'neutral' if e in unknown else e, k) for t, e, k in items]
             kana = [x[0] for x in split_tagged(msg.get('kana') or '')]
-            if msg.get('kana') and len(kana) != len(sentences):
+            if phrased and len(kana) != len(sentences):
+                kana = []                            # (the reply's readings are per sentence: the cut phrase uses dictionary ones)
+            elif msg.get('kana') and len(kana) != len(sentences):
                 log.warning('response %s: kana has %d sentences, text %d; lip-sync falls back to the text',
                             rid, len(kana), len(sentences))
             if len(kana) != len(sentences):
@@ -510,6 +535,8 @@ def main():
         runs = []
         face_lines = msg.get('face') or ()
         line_of = tag_of_sentence(msg['text'])           # face cues are per tagged line, not per sentence
+        if phrased and len(line_of) == len(items) - 1:
+            line_of = line_of[:1] + line_of                # (the cut phrase and the rest of its sentence share its line)
         for sentence_index, ((s, emo, k), kn) in enumerate(zip(items, kana)):
             face_key = None
             line = line_of[sentence_index] if sentence_index < len(line_of) else -1
@@ -521,7 +548,7 @@ def main():
                     except (TypeError, ValueError):
                         face_key = None
             alone = (FIRST_SPLIT and part == 0 and len(runs) == 1 and len(runs[0][0]) == 1
-                     and len(runs[0][0][0]) >= FIRST_MIN_CHARS and runs[0][1] == emo)
+                     and (len(runs[0][0][0]) >= FIRST_MIN_CHARS or phrased) and runs[0][1] == emo)
             if (runs and not alone and runs[-1][1] == emo and runs[-1][2] == k
                     and runs[-1][4] == face_key
                     and sum(len(x) for x in runs[-1][0]) + len(s) <= RUN_MAX_CHARS):
@@ -558,7 +585,7 @@ def main():
                     break
                 try:
                     r = voice.say(_speakable(s), emotion, intensity, seed=(seed + 7919 * attempt) % (1 << 31))
-                    audio = finish(r.audio, r.sample_rate, last)
+                    audio = finish(r.audio, r.sample_rate, last, PHRASE_PAUSE if s.rstrip().endswith('、') else None)
                     break
                 except RuntimeError as e:            # silence etc.: try another take, report if none works
                     log.warning('response %s run %d take %d: %s', rid, i, attempt, e)

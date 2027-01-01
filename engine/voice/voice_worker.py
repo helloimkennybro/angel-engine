@@ -70,6 +70,8 @@ class VoiceService:
                 env['ANGEL_VOICE_GGUF'], exe = models.voice_files()
                 if os.path.isfile(exe):
                     env['ANGEL_SPEECH_EXE'] = exe
+            if engine == 'torch':
+                env['ANGEL_VOICE_RUNTIME'] = models.runtime('voice')          # 'int8': the user's faster processor pick, else ''
             cuda = models.gpu_runtime_dir() if engine == 'torch' else ''  # the GPU version on an NVIDIA PC: torch's CUDA build, for this
             if cuda:                                                      # process only (the app itself keeps the bundled torch)
                 env['PYTHONPATH'] = cuda + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
@@ -97,13 +99,14 @@ class VoiceService:
             self.proc.stdin.flush()
 
     def say(self, text, emotion='neutral', intensity=0.6, rid=None, seed=None, kana=None, think=True, audit=True,
-            face=None, part=0, final=True):
+            face=None, part=0, final=True, phrase=False):
         """Queue speech (Japanese text; kana = its reading, optional, for lip-sync). Returns the response id.
         think=False: a reaction, not an answer: she doesn't look away to think while it's generated.
         audit=False: no read-back check of it afterwards (it shares the GPU with the window).
         A reply can be sent in parts (lecture mode, while the model is still writing): part 0 first (it returns the response
         id), then more parts with rid=<that id> and part=1, 2 ...; the one with final=True ends the reply. `face` of a part
-        lists that part's own cues; the chunks come back numbered across the whole reply."""
+        lists that part's own cues; the chunks come back numbered across the whole reply. phrase=True: her first phrase (through its
+        first 、) is its own take, so she starts sooner (the "Start on her first phrase" setting; voice_server.first_phrase)."""
         face = tuple((str(name), float(level)) for name, level in (face or ()))
         base = 0
         if part == 0:
@@ -118,7 +121,8 @@ class VoiceService:
             base = len(old)
             self.requests[rid] = (e, k, old + face)
         self._send({'op': 'say', 'rid': rid, 'text': text, 'kana': kana, 'emotion': emotion, 'intensity': intensity,
-                    'seed': seed, 'audit': bool(audit), 'face': face, 'part': part, 'final': bool(final), 'face_base': base})
+                    'seed': seed, 'audit': bool(audit), 'face': face, 'part': part, 'final': bool(final), 'face_base': base,
+                    'phrase': bool(phrase)})
         return rid
 
     def cancel(self, rid):

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.2
+
+- **Brain quality.** Her default brain can be picked at a bigger precision, in the first-start window (Quality, next to Change)
+  and in Settings > Advanced > Brain quality: on a Mac MLX 4-bit (the default, 4.6 GB), 6-bit (6.7 GB) or 8-bit (8.7 GB); on a PC
+  GGUF Q4_K_M (the default, 5.0 GB), Q5_K_M, Q6_K or Q8_0 (8.7 GB). Bigger is a little smarter but slower and needs more memory.
+  Each is pinned to an exact file with its checksum; one that is not downloaded yet is downloaded first (she keeps the brain she
+  has until then) and then loaded. Hidden when she runs a model you picked yourself or an API.
+- **Voice quality on a PC without an NVIDIA card:** Full (FP32, the default) or Faster (int8: the layers of her voice model's
+  diffusion blocks in 8-bit on the processor, no extra download). On a 2-core test machine her voice alone made a sentence about
+  2.6 times faster (first sound 13.5 s -> 5.2 s median over 8 sentences; faster than real time). Not checked by ear yet; the
+  default is unchanged.
+- **Start on her first phrase** (Settings > Voice & Mic, off by default): her voice starts on the words before the first comma
+  of her reply instead of waiting for the whole first sentence. On a Mac her first chunk of voice came 0.2-0.8 s sooner in our
+  test (0.39-0.59 s instead of 0.74-1.19 s, at the lowest priority). That pause can sound different, so it stays off until it has
+  been checked by ear. Streamed or not, the takes are the same.
+- Tests: the Windows test logs how much processor time each program uses. On the test machine (no graphics card) the window is
+  drawn in software on the same two cores as her voice, which is most of why her voice starts so late there.
+
 ## 2.1.1
 
 - **Jiggle physics removed from Yuuka.** Yuuka and Pajama Yuuka no longer have chest physics, a chest touch area or chest lines.
