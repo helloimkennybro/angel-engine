@@ -51,8 +51,29 @@ class MLXBackend(Backend):
         except Exception as exc:
             raise BackendError(f'MLX could not load this model: {exc}') from exc
         self.loaded = True
+        self._pin()
         timeline.mark('brain: loaded (before priming)')
         return self.status
+
+    def _pin(self):
+        """Keep the brain's memory wired for as long as it is loaded. mlx-lm wires it only while a reply is written
+        (generate.wired_limit) and lets go after, so between two messages macOS could compress the 4.5 GB and the next
+        reply paid to bring it back: her first word came 2.7 s after a message sent 13 s after loading, 1.0 s after one
+        sent 4 s after a reply, 0.6 s with no wait (2027-01-01). Wired once here, and mlx-lm's per-reply switch is made a
+        no-op. ANGEL_LLM_PIN=0: the old way."""
+        if os.environ.get('ANGEL_LLM_PIN', '1') == '0':
+            return
+        try:
+            import contextlib
+            import mlx.core as mx
+            import mlx_lm.generate as generate
+            if not mx.metal.is_available():
+                return
+            mx.set_wired_limit(int(mx.device_info()['max_recommended_working_set_size']))
+            generate.wired_limit = lambda *_a, **_k: contextlib.nullcontext()
+            self._pinned = True
+        except Exception:
+            pass
 
     def _script_mask(self, size):
         """An additive mask over the vocabulary: 0 for tokens made of allowed characters, -inf for the others. Built once per model
@@ -173,6 +194,7 @@ class MLXBackend(Backend):
                     if cache[0].offset == keep:
                         self._cache, self._cached_ids = cache, ids[:keep]
                         os.utime(path)
+                        self._warm(ids, keep)
                         return True
                 except Exception:
                     pass
@@ -197,7 +219,36 @@ class MLXBackend(Backend):
                     os.remove(old)
             except Exception:
                 pass
+            self._cache = cache
+            self._warm(ids, keep)
         return True
+
+    def _warm(self, ids, keep):
+        """Two throw-away tokens at load, the way a reply makes them (the sampler, the repetition penalty, the character mask), then
+        the cache goes back to her prompt. With her prompt read from disk nothing had run the decode step yet, and her first reply
+        paid for the GPU's one-time setup: her first word 3.0 s after a message sent 30 s after the intro, 1.0 s for the ones
+        after (2027-01-01). ANGEL_LLM_WARM=0: no warm-up."""
+        if os.environ.get('ANGEL_LLM_WARM', '1') == '0' or self._cache is None or len(ids) <= keep:
+            return
+        import mlx.core as mx
+        from mlx_lm import stream_generate
+        from mlx_lm.models.cache import trim_prompt_cache
+        from mlx_lm.sample_utils import make_logits_processors, make_sampler
+        cache = self._cache
+        try:
+            processors = list(make_logits_processors(repetition_penalty=1.05, repetition_context_size=64)) + [self._mask_processor()]
+            for _ in stream_generate(self.model, self.tokenizer, mx.array(ids[keep:]), max_tokens=2,
+                                     sampler=make_sampler(temp=0.7, top_p=0.9), logits_processors=processors, prompt_cache=cache):
+                pass
+            held = cache[0].offset
+            if held > keep:
+                trim_prompt_cache(cache, held - keep)
+            if cache[0].offset != keep:
+                raise ValueError('cache not back at the prompt')
+            mx.eval([c.state for c in cache])
+            self._cached_ids = ids[:keep]
+        except Exception:
+            self._cache, self._cached_ids = None, []              # (never answer from a cache in an unknown state)
 
     def stream_chat(self, messages, params):
         if not self.loaded:
@@ -249,6 +300,13 @@ class MLXBackend(Backend):
                     mx.eval([c.state for c in self._cache])          # (so the next reply, on another thread, finds nothing lazy)
 
     def unload(self):
+        if getattr(self, '_pinned', False):
+            try:
+                import mlx.core as mx
+                mx.set_wired_limit(0)
+            except Exception:
+                pass
+            self._pinned = False
         self.model = self.tokenizer = None
         self._cache, self._cached_ids = None, []
         self.loaded = False

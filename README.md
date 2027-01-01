@@ -1,6 +1,6 @@
 # Angel Engine
 
-> **Version 2.1.0, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
+> **Version 2.1.1, a fan project made for fun.** Builds for macOS (Apple silicon) and Windows are on the
 > [Releases](../../releases) page; known problems are listed in `docs/RELEASE_NOTES.md`.
 
 **Made for Blue Archive fans first.** Angel Engine starts with Hayase Yuuka (both her outfits ship with the app) and Blue Archive's
@@ -74,7 +74,7 @@ Further reading:
 | Phase | What | Status |
 |---|---|---|
 | 1 | Version-dispatched Spine 3.8/4.2 runtime in pure Python + numpy, arcade/pyglet viewer at a steady 100 fps, zoom/pan, opening cutscene | done |
-| 2 | Animation controller: behavior states (idle, reacting, listening, talking…), gaze that follows the cursor, blinking, head pat / chest reactions, chest jiggle, emotions with intensity on the face; thread-safe command queue for background workers | done |
+| 2 | Animation controller: behavior states (idle, reacting, listening, talking…), gaze that follows the cursor, blinking, head pat reactions (chest touch and chest physics only for characters marked as adults), emotions with intensity on the face; thread-safe command queue for background workers | done |
 | 3 | Voice: Japanese TTS (Irodori-TTS) cloned zero-shot from her game clips, 19 emotions, sentence streaming in a separate process; Japanese lip-sync from loudness + kana | done |
 | 3.5 | Smoothness pass: spring-damped gaze, transitions matched to the original animations' motion, lip-sync closures placed on the actual pauses (っ) | done |
 | 4 | Voice enhancement: 22 voices, closer identity, clearer emotional differences, muffle removed, long-session stability measured | done ([report](docs/PHASE4_REPORT.md)) |
@@ -91,7 +91,7 @@ The engine holds no character; each character is a folder it plays.
 run.py                  starts the app (python3 run.py [--character <id>] [--no-voice])
 engine/                 the engine: runs any character folder, contains none
   app/                  window + render loop (main.py), UI, music, OS window code
-  rig/                  Spine 3.8/4.2 runtime, chest jiggle
+  rig/                  Spine 3.8/4.2 runtime, chest physics (adult characters only)
   behavior/             animation controller, expression, eyes, lip-sync, touch (+ its worker process)
   voice/                voice service (voice_worker.py), TTS process (voice_server.py), tts/ engine, vendor/
   models/               the voice models, shared by every character (local, 4.7 GB)
@@ -99,7 +99,7 @@ engine/                 the engine: runs any character folder, contains none
 characters/
   yuuka/                one character, everything that makes her her:
     character.json      rig files and joints (bones, slots, drawings, animations the engine drives), faces,
-                        emotions, blink shapes, gaze, chest map + physics, framing, touch tuning, UI text, voice
+                        emotions, blink shapes, gaze, framing, touch tuning, UI text, voice
     lines.json          touch lines (300) and spam lines (200)
     rig/                Spine skeleton, atlas, pages
     voices/             her recordings (zero-shot references), voice.json (emotion presets), breath.json,
@@ -112,7 +112,7 @@ images/                 numbered renders and comparison figures
 ```
 
 A new character: copy `characters/yuuka/` to `characters/<id>/`, swap the rig, recordings, lines and music, and
-edit `character.json` to the new rig's names (`joints`, `animations`, faces, chest map) and tuning. A misspelled
+edit `character.json` to the new rig's names (`joints`, `animations`, faces) and tuning. A misspelled
 setting fails loudly at start. The engine understands Spine 3.8 and 4.2 rigs; a Live2D rig would need its runtime added
 under `engine/rig/`.
 

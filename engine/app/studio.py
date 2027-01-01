@@ -851,7 +851,9 @@ class StudioUI:
 
     def chest_circles(self):
         """The chest's click circles [x, y, r, side]: the user's, else the ones the masses and roots give."""
-        ch = pack.current().cfg['chest']
+        ch = pack.current().cfg.get('chest')
+        if not isinstance(ch, dict) or self.model.jiggle.bone is None:
+            return []                                    # (no chest physics on this character: nothing to edit)
         if ch.get('HIT_CIRCLES'):
             return [list(c) for c in ch['HIT_CIRCLES']]
         out = []
@@ -1068,9 +1070,12 @@ class StudioUI:
         self.heading('Areas', 'a1')
         self._visual_shapes_list(select=True)
         row = self.row(34)
-        half = (row[2] - row[0] - 8) / 2
-        self.button((row[0], row[1], row[0] + half, row[3]), '+ New area', self.add_region, True)
-        self.button((row[0] + half + 8, row[1], row[2], row[3]), '+ Chest circle', self.add_chest_circle)
+        if self.chest_circles():
+            half = (row[2] - row[0] - 8) / 2
+            self.button((row[0], row[1], row[0] + half, row[3]), '+ New area', self.add_region, True)
+            self.button((row[0] + half + 8, row[1], row[2], row[3]), '+ Chest circle', self.add_chest_circle)
+        else:
+            self.button(row, '+ New area', self.add_region, True)     # (no chest physics on this character)
         self.heading('Selected', 'a2')
         self._visual_props()
         row = self.row(34, 14)

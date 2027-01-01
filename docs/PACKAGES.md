@@ -153,6 +153,10 @@ downloaded file) or Look in Downloads -> the user downloads it with their own ac
 Add file) -> every file is checked against its sha256 and only the listed files
 are unpacked. Names inside a zip made on a Chinese or Japanese system (GBK / Shift-JIS) are decoded, and a renamed folder
 still matches by content. A cpm entry for such a model is JSON only: download paths, touch areas and reactions, no art.
+
+**Adult characters only:** chest physics (a `chest` section, or `vtuber.bounce` on a Live2D character) and the touch place `chest`
+work only when character.json says `"adult": true`. The engine ignores them on any other character, and the catalog check refuses a
+package that has them without it. Only mark a character adult when the character is one in its own story.
 The engine does not log in to shops, read browser cookies or ask for a shop password: that would put the user's account in
 our hands, and no shop offers a sign-in the engine could use.
 

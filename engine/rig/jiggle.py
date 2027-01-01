@@ -61,10 +61,48 @@ def _smoother(t):
     return t * t * t * (t * (6 * t - 15) + 10)
 
 
+ACTIVE = False                                       # the current character has chest physics (set by configure)
+
+
 def configure(character):
     """The chest map (circles, roots, tie, rigid parts, in the frame bone's space) and its physics tuning
-    (character.json "chest")."""
-    pack.configure(ChestJiggle, character.get('chest'))
+    (character.json "chest"). Only for a character marked "adult": true that has a full chest map; every other character (Yuuka
+    has none since 2.1.1) gets NoChest."""
+    global ACTIVE
+    from engine.behavior.touch import is_adult
+    cfg = getattr(character, 'cfg', character)           # (a character pack, or its character.json as a dict)
+    chest = cfg.get('chest') if isinstance(cfg, dict) else None
+    ACTIVE = bool(is_adult(character) and isinstance(chest, dict) and chest.get('CENTERS'))
+    if ACTIVE:
+        pack.configure(ChestJiggle, chest)
+
+
+class NoChest:
+    """A Spine character without chest physics: the same surface as ChestJiggle, adding no vertices and moving nothing."""
+    bone = None
+    HIT_CIRCLES = None
+
+    def __init__(self, skel):
+        self.triangles = {}
+        self.extra = 0
+        self.idx = np.zeros((0, 3), np.int64)
+        self.uvs = np.zeros((0,) + skel.uvs.shape[1:], skel.uvs.dtype)
+        self.pages = np.zeros((0,) + skel.pages.shape[1:], skel.pages.dtype)
+
+    def apply(self, verts):
+        return verts.astype(np.float32, copy=False)
+
+    def step(self, dt, awake=True):
+        pass
+
+    def pose(self, _skel):
+        pass
+
+    def hit(self, x, y):
+        return None
+
+    def poke(self, x, y):
+        return False
 
 
 class ChestJiggle:

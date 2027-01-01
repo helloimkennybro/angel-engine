@@ -69,8 +69,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def configure(character):
     """The character's touch places, voice-tag faces and touch tuning (character.json "touch", "touch_tuning");
     lines come from its lines.json."""
+    global PLACES
     pack.configure(sys.modules[__name__], character.get('touch'))
     pack.configure(TouchLogic, character.get('touch_tuning'))
+    if not is_adult(character):                      # chest touch is only for a character its package marks as an adult
+        PLACES = [p for p in (PLACES or ()) if p != 'chest']
+
+
+def is_adult(character):
+    """character.json "adult": true. Chest touch and chest physics run only for such a character; anything else (no key, false, a
+    typo) is treated as not adult."""
+    cfg = getattr(character, 'cfg', character)           # (a character pack, or its character.json as a dict)
+    return isinstance(cfg, dict) and cfg.get('adult') is True
 
 
 class TouchLogic:

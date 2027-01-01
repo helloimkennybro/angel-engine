@@ -4,7 +4,7 @@
 | Do this | What happens |
 |---|---|
 | Drag the mouse over her head | Headpat (hold and stroke) |
-| Click her head or chest | Poke; keep clicking and she reacts, then complains |
+| Click her head | A pat; keep clicking and she reacts, then complains (chest touch exists only on characters marked as adults, like Camellia) |
 | Move the cursor | Her eyes follow it (Settings > Character turns this off) |
 | Scroll / right-drag | Zoom / move the view (Settings > Appearance > Reset view) |
 | Type in the bar, Enter | Chat (needs a brain: Settings > Model) |
@@ -33,11 +33,11 @@ puts the shipped value back. The shipped `character.json` is never touched unles
 Tabs, like a browser's (ten of them). At the right end of the tab strip: **Undo**, **Redo** and a red **Reset all** (see
 "Undo, redo and the red button" below).
 
-1. **Visual / Areas**: the rig's bones are drawn like Blender's. *Edit areas*: drag a chest circle to move where she
+1. **Visual / Areas**: the rig's bones are drawn like Blender's. *Edit areas*: (adult characters) drag a chest circle to move where she
    can be poked, drag the white handle to resize it, `+ New area` adds a poke area on any bone (pick its bone,
    face, intensity, an animation clip and its own lines). *Test touches*: click her to try the real reactions.
    The head pat area has margin sliders. Bones / Labels toggles are at the top left of the picture.
-2. **Reactions / Lines**: the lines she says per place (head, chest, your own areas) and how often she was touched
+2. **Reactions / Lines**: the lines she says per place (head, your own areas; chest on adult characters) and how often she was touched
    (tier). Add, delete, or "Try it" (the line plays and her face reacts). `[emotion 0.6]` at the start of a line
    sets her face and voice tone.
 3. **Animations / Clips**: every animation in the rig with play and add buttons; build a clip (animations played in
@@ -69,7 +69,7 @@ Tabs, like a browser's (ten of them). At the right end of the tab strip: **Undo*
    speaker) under a dataset name; a dataset that is switched on adds its clips to the pool every reference is topped up from,
    which is how you blend in another voice or give her more of her own. Everything is saved to `voices/voice.user.json` (the
    shipped `voice.json` is never edited) and applies from her next sentence, no restart.
-8. **Tuning / Numbers**: every number the animation controller, touch, expressions, eyes, lip-sync, chest and camera
+8. **Tuning / Numbers**: every number the animation controller, touch, expressions, eyes, lip-sync, chest (adult characters) and camera
    use, as sliders with notes. Changes apply live. Items marked "(restart)" change the jiggle mesh and need a
    restart of the main window.
 9. **App / Interface**: how the interface looks and moves, as multipliers of the shipped look (glass refraction, bevel,

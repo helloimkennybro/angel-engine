@@ -99,6 +99,14 @@ class Physics:
         self.enabled = True
         self.stabilize()
 
+    def kick(self, params, vx):
+        """A poke: the pendulums that drive these output parameters get a sideways push on every moving particle, and the
+        model's own physics swing it out and settle it (Camellia's chest, character.json vtuber.bounce)."""
+        for st in self.settings:
+            if any(o[0] in params for o in st.outputs):
+                for q in st.particles[1:]:
+                    q.vx += vx
+
     # -- helpers
     def _read_inputs(self, st, values):
         tx = ty = angle = 0.0

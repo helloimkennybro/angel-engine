@@ -21,6 +21,7 @@ ap.add_argument('--lecture', action='store_true', help='test lecture mode')
 ap.add_argument('--texting', action='store_true', help='after the first reply, text her in her messenger dock (MomoTalk): she must answer '
                 'in bubbles without speaking')
 ap.add_argument('--follow-up', type=float, default=0, help='send a second message this many seconds after the first reply (timed too)')
+ap.add_argument('--first-delay', type=float, default=0.0, help='seconds to wait after the intro before the first message')
 args = ap.parse_args()
 assert os.environ.get('ANGEL_HOME'), 'set ANGEL_HOME to a throw-away folder first'
 shots, app = os.path.abspath(args.shots), os.path.abspath(args.app)
@@ -78,6 +79,9 @@ def screens_while_asleep():
 
 _activity = no_app_nap()
 screens_while_asleep()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from behind import keep_behind  # noqa: E402
+keep_behind()                                        # (the test window opens behind the user's work, no focus taken)
 
 
 def say(*a):
@@ -106,6 +110,19 @@ seen, first, end = {}, {}, time.monotonic() + args.minutes * 60
 opened, VOICE_LIMIT = time.monotonic(), 15 * 60      # her voice took ~2.5 min on a 2-core machine; 15 min means it hangs
 LECTURE_PARTS = 3
 parts_seen = {'n': 0}
+_chunk_play = win.voice.on_chunk_play if win.voice is not None else None
+
+
+def _heard(rid, text):
+    """Her voice starts playing a chunk: the first one after the message is "first sound" (what the user waits for)."""
+    if 'sent' in first and 'first_sound' not in first:
+        mark('first_sound', 'first sound: %.2f s after the message was sent' % (time.monotonic() - first['sent']))
+    if _chunk_play:
+        _chunk_play(rid, text)
+
+
+if win.voice is not None:
+    win.voice.on_chunk_play = _heard
 if args.lecture:
     win.ui.settings['lecture'] = True
     win.setting('lecture', True)
@@ -136,10 +153,14 @@ def watch(_dt):
     if win.llm.connected:
         mark('brain', 'brain ready:', win.llm.config.get('backend'), win.llm.config.get('repo_id'))
     if 'voice' in first and 'brain' in first and not win.ctrl.intro and 'sent' not in first:
+        first.setdefault('intro_over', time.monotonic())
+    if 'intro_over' in first and 'sent' not in first and time.monotonic() - first['intro_over'] >= args.first_delay:
         seen['colours'] = capture('installed_1_ready')
         win.ui.field.set('二次方程式の解き方を、例を一つ使って順番に詳しく説明して。' if args.lecture else 'こんにちは、ユウカ！')
         win.ui.send()
         mark('sent', 'message sent')
+    if 'sent' in first and getattr(win, '_chat_tokens', 0) > 0:
+        mark('first_word', 'first word (TTFT): %.2f s after the message was sent' % (time.monotonic() - first['sent']))
     if 'sent' in first and args.lecture:
         rid = (win._lecture or {}).get('rid') or win._lecture_log.get('rid')
         done = win.voice.parts_done.get(rid, 0) if rid is not None else 0
@@ -159,6 +180,8 @@ def watch(_dt):
             pyglet.clock.schedule_once(lambda _d: win.close(), 1.0)
             return
     elif 'sent' in first:
+        if getattr(win, '_chat_tokens', 0) > 0:
+            mark('first_word', 'first word (TTFT): %.2f s after the message was sent' % (time.monotonic() - first['sent']))
         for m in (win.ui.cur or {'messages': []})['messages']:
             if m['who'] == 'yuuka' and m.get('text'):
                 seen['reply'] = m['text']

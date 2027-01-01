@@ -1,14 +1,20 @@
-# Angel Engine 2.1.0
+# Angel Engine 2.1.1
 
-## What's new in 2.1.0
+## What's new in 2.1.1
 
-* **MomoTalk that looks like MomoTalk.** Rebuilt from Blue Archive's own MomoTalk screen: the pink bar with the logo, her row from
-  the student list with a red unread badge, her picture and name on her messages, slate and blue bubbles with their tails, and the
-  game's Reply card to type in.
-* **In GelUI glass** on computers that run the app's glass effects (not in Eco mode): the bar, her row, the Reply card and the send
-  button are liquid glass. In Eco mode it is the flat version.
-* Updating from 1.2.0 gives Yuuka the new MomoTalk colours, unless you changed her docks yourself.
-* **Her face in MomoTalk and the Library** on installed copies: the app now draws her picture once from her own model.
+* **Jiggle physics removed from Yuuka.** Yuuka and Pajama Yuuka no longer have chest physics, a chest touch area or chest lines.
+  Updating removes them from your copy too, including Studio edits of them.
+* **Chest physics and chest touch are for adult characters only**, and only when the character's package says so. Camellia (an
+  adult character from the Library) keeps her chest touch and now bounces on her model's own physics when poked.
+* **Faster replies on a Mac.** Her first spoken reply after launch starts about twice as fast (first sound about 2 s after sending
+  in our tests, down from about 4 s), and a reply after a pause no longer starts slower. Her voice starts on the first sentence
+  while the brain writes the rest.
+* **PCs without a graphics card:** subtitles wait until her voice has started, so they don't slow it down.
+
+## From 2.1.0
+
+* **MomoTalk that looks like MomoTalk**, in GelUI glass on computers that run the app's glass effects (flat in Eco mode), and her
+  face in MomoTalk and the Library on installed copies.
 
 ## Also in 2.1 (from 1.2.0)
 

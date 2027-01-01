@@ -129,6 +129,30 @@ class _NoJiggle:
         return None
 
 
+class _Bounce:
+    """An adult Live2D character's chest poke (character.json vtuber.bounce): a sideways push on the pendulums of the model's own
+    chest physics, which swing it out and settle it the way the creator tuned them (her physics3.json). Nothing is drawn or moved
+    that her physics don't already move.
+      y, x     output parameters of the vertical and the sideways chest physics
+      kick     the push on the vertical ones; side: share of it on the sideways ones"""
+
+    def __init__(self, physics, cfg):
+        self.physics = physics
+        self.y = set(cfg.get('y', ()))
+        self.x = set(cfg.get('x', ()))
+        self.kick = float(cfg.get('kick', 1.5))
+        self.side = float(cfg.get('side', 0.35))
+
+    def poke(self, x=0.0, y=0.0):
+        self.physics.kick(self.y, self.kick)
+        if self.x:
+            self.physics.kick(self.x, self.kick * self.side)
+        return True
+
+    def hit(self, *a):
+        return None
+
+
 class _Feelings:
     """What main.py reaches through ctrl.expr: feel / calm and the dominant emotion."""
 
@@ -641,7 +665,10 @@ class VTuberModel:
         self.breath = CA.Breath()
         self.breath.scale = float(v.get('breath', 1.0))
         self.head = _HeadFrame()
-        self.jiggle = _NoJiggle()
+        from engine.behavior.touch import is_adult
+        bounce = v.get('bounce')
+        self.jiggle = (_Bounce(self.physics, bounce) if is_adult(cfg.cfg) and isinstance(bounce, dict) and self.physics is not None
+                       else _NoJiggle())                              # (chest physics: adult characters only)
         self.skel = _Skel(self)
         self.pat_area = None
         self.base = self.cm.pdef.copy()

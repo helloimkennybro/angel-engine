@@ -41,7 +41,7 @@ from engine.llm.service import (LLMService, persona_prompt, few_shot, sanitize_e
                                 character_reply_guard, parse_bilingual_line)
 from engine.app import platform_window
 from engine.app.ui import char_name
-from engine.app.lecture import LOOP_STOP, LineStream, lecture_style, repeats, texting_style, trim_capped
+from engine.app.lecture import LOOP_STOP, FirstSentence, LineStream, lecture_style, repeats, texting_style, trim_capped
 from engine.llm import translator
 from engine.llm.service import prebuild as prebuild_brain
 
@@ -219,7 +219,7 @@ class Model:
             self.textures.append(tex)
 
         sk = self.skel
-        self.jiggle = ChestJiggle(sk)
+        self.jiggle = ChestJiggle(sk) if jiggle.ACTIVE else jiggle.NoChest(sk)   # (chest physics: adult characters only)
         sk.post_pose.append(self.jiggle.pose)
         self.triangles = {**sk.triangles, **self.jiggle.triangles}
 
@@ -549,6 +549,7 @@ class Viewer(arcade.Window):
         self._chat_face = None
         self._voice_chat_rid = None
         self._lecture = None                         # lecture mode: the reply being spoken as it is written (see _lecture_*)
+        self._subs_later = []                        # subtitles held until she has spoken (voice on the processor: see _ask_subtitles_soon)
         self._lecture_log = {'rid': None, 'lines': []}
         if self.voice is not None:
             self.voice.on_chunk_play = self._on_chunk_play
@@ -706,6 +707,8 @@ class Viewer(arcade.Window):
         messenger dock (MomoTalk): she answers like a text message, in its bubbles, without speaking it."""
         if self.ui is None:
             return
+        from engine.app import timeline
+        timeline.mark('chat: message in')
         user_text = strip_tags(text) or text
         self.ui.add('you', user_text)
         if channel:
@@ -763,12 +766,16 @@ class Viewer(arcade.Window):
             return
         request = self._chat_queue[0]
         lecture = self._lecture_enabled() and not request.get('channel')     # (a text message is never a lecture)
+        quick = not lecture and self._quick_enabled() and not request.get('channel')   # a normal spoken reply: her first sentence goes early
+        from engine.app import timeline
+        timeline.mark('chat: to the brain')
         if self.llm.submit(self._chat_messages(request), extra={'max_tokens': self.LECTURE_TOKENS} if lecture else None):
             self._chat_queue.pop(0)
             self._active_chat = request
             self._chat_response = ''
             self._chat_tokens = 0
-            self._lecture = {'stream': LineStream(), 'rid': None, 'n': 0, 'lines': [], 'started': 0, 'dups': 0, 'halt': False, 'asked': set()} if lecture else None
+            self._lecture = {'stream': LineStream() if lecture else FirstSentence(), 'rid': None, 'n': 0, 'lines': [], 'started': 0,
+                             'dups': 0, 'halt': False, 'asked': set(), 'lecture': lecture} if (lecture or quick) else None
             self._sync_chat_waiting()
             self.ctrl.think()
         elif not self.llm.loading and not self.llm.busy:
@@ -836,6 +843,23 @@ class Viewer(arcade.Window):
                 continue
             self.llm.translate_async(jp, japanese=True, names=names)
 
+    def _cpu_voice(self):
+        return self.voice is not None and (self.voice.info or {}).get('device') == 'cpu'
+
+    def _ask_subtitles_soon(self, lines, asked=None):
+        """_ask_subtitles, except where her voice runs on the processor (no graphics card): there the translator would take cores
+        from her voice right when she starts, so the subtitles are asked for once she has finished (the card gets them then)."""
+        if self._cpu_voice() and self._voice_chat_rid is not None:
+            self._subs_later.append((lines, asked))
+            return
+        self._ask_subtitles(lines, asked)
+
+    def _flush_subtitles(self):
+        if self._subs_later and (self._voice_chat_rid is None or self.voice is None or self._voice_chat_rid in self.voice.stats):
+            held, self._subs_later = self._subs_later, []
+            for lines, asked in held:
+                self._ask_subtitles(lines, asked)
+
     def _finish_reply(self, text):
         """A whole reply: [emotion level] 日本語 ⟨⟩ English per line. Spoken as ONE voice response (a new
         response per sentence cancelled the one before and sent her back to thinking mid-answer)."""
@@ -878,7 +902,7 @@ class Viewer(arcade.Window):
             if texted:
                 self.ui.cur['messages'][-1]['via'] = 'text'
                 self.ui.card_text, self.ui.pending = '', None     # (her text is in the dock's bubbles, not on the card)
-        self._ask_subtitles(lines)                   # the English of every line, made in the background
+        self._ask_subtitles_soon(lines)              # the English of every line, made in the background
 
     # ---- lecture mode: she speaks each line as soon as the model has written it ------------------------------------------
     LECTURE_TOKENS = 1500                            # a lecture may be this long (a normal reply stops at the model's own limit)
@@ -890,13 +914,19 @@ class Viewer(arcade.Window):
         if not on or self.ui is None:
             return
         request = self._active_chat
-        if request is None or self._lecture is not None or not self.llm.busy:
+        if request is None or (self._lecture is not None and self._lecture['lecture']) or not self.llm.busy:
             return
-        if self._chat_tokens < 3 and self._lecture_enabled():
+        if self._chat_tokens < 3 and self._lecture_enabled() and (self._lecture is None or self._lecture['rid'] is None):
             self._relecture = request
             self.llm.stop()
         else:
             self.ui.toast('Lecture mode starts with your next message.')
+
+    def _quick_enabled(self):
+        """A spoken normal reply is streamed (lecture.FirstSentence): her voice starts on her first sentence while the model writes
+        the rest. ANGEL_QUICK_START=0 voices the finished reply instead (the old way, same takes)."""
+        return bool(os.environ.get('ANGEL_QUICK_START', '1') != '0' and self.ui is not None and self.voice is not None
+                    and self.ui.settings['speak'])
 
     def _lecture_enabled(self):
         return bool(self.ui is not None and self.ui.settings.get('lecture') and self.voice is not None
@@ -913,7 +943,7 @@ class Viewer(arcade.Window):
         its emotion tags cleaned) is what the chat history keeps."""
         st = self._lecture
         rest = [] if halted else st['stream'].feed('', final=True)   # (halted: the line being written was a repeat)
-        if rest and self._chat_tokens >= self.LECTURE_TOKENS - 4:    # the token cap cut the reply: no unfinished tail is voiced
+        if rest and st['lecture'] and self._chat_tokens >= self.LECTURE_TOKENS - 4:    # the token cap cut the reply: no unfinished tail is voiced
             cleaned = trim_capped(rest[-1])
             rest = rest[:-1] + ([cleaned] if cleaned else [])
             guarded = trim_capped(guarded)                           # (and the history keeps only what was said)
@@ -933,7 +963,7 @@ class Viewer(arcade.Window):
                     message['raw'] = guarded
                     self.ui.save_chats()
                     break
-        self._ask_subtitles(st['lines'], st['asked'])   # (lines already asked while she was speaking are skipped)
+        self._ask_subtitles_soon(st['lines'], st['asked'])   # (lines already asked while she was speaking are skipped)
         self._lecture = None
 
     def _lecture_send(self, group, final):
@@ -986,7 +1016,7 @@ class Viewer(arcade.Window):
         st['lines'] += lines
         self._lecture_log = {'rid': st['rid'], 'lines': st['lines']}
         if translator.available():                   # the translator runs beside the brain: each line's English is made as soon as it is written
-            self._ask_subtitles(lines, st['asked'])
+            self._ask_subtitles_soon(lines, st['asked'])
 
     LEAD_LINES = 3                                   # the model waits while she has this many lines written but not yet started
 
@@ -1072,6 +1102,7 @@ class Viewer(arcade.Window):
             self._dispatch_chat_queue()
 
     def _llm_events(self):
+        self._flush_subtitles()
         self.llm.flush_translations()
         for kind, value in self.llm.poll():
             if kind == 'token':
@@ -1081,7 +1112,7 @@ class Viewer(arcade.Window):
                     self._lecture_feed(value)
             elif kind == 'stopped':                  # the model was stopped mid-reply
                 again, self._relecture = getattr(self, '_relecture', None), None
-                if again is not None and self._lecture is None:                  # lecture switched on before she had written anything: ask again, as a lecture
+                if again is not None and (self._lecture is None or not self._lecture['lecture']):   # lecture switched on before she had written anything: ask again, as a lecture
                     self._chat_response, self._active_chat, self._chat_tokens = '', None, 0
                     self._chat_queue.insert(0, again)
                     self._sync_chat_waiting()

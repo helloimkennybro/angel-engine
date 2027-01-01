@@ -79,6 +79,67 @@ class LineStream:
         return new
 
 
+SENTENCE = re.compile(r'[^。！？!?…]+[。！？!?…]*')   # the voice server's sentence split (voice_server.split_sentences)
+FIRST_MIN_CHARS = 8                  # = voice_server.FIRST_MIN_CHARS: a shorter first sentence is voiced together with the next one
+
+
+class FirstSentence:
+    """A normal (spoken) reply, streamed: her FIRST sentence goes to the voice as soon as the model has written it, the rest
+    when the reply is done. The voice server already voices a first sentence of FIRST_MIN_CHARS or more as its own take and
+    the rest as one continuous take (same seed), so the takes, and so the audio, are the same as voicing the finished reply;
+    she only starts sooner. A shorter first sentence is voiced with what follows it there, so then nothing goes early.
+    Same interface as LineStream: feed(text, final) -> groups (raw text, lines keep their [emotion level] tag)."""
+
+    def __init__(self):
+        self.text = ''
+        self.cut = None               # None: undecided; 0: nothing goes early; >0: characters of self.text already given
+
+    def _first(self):
+        """The length of the raw prefix (tag + first sentence) that may go now, 0 if it never can, None if not known yet."""
+        text = self.text.replace('\r', '\n').lstrip('\n')
+        lead = len(self.text) - len(text)
+        nl = text.find('\n')
+        line = text if nl < 0 else text[:nl]
+        tag = TAG.match(line)
+        if not tag:
+            return None if nl < 0 and len(line) < 40 and line.lstrip().startswith('[') or not line.strip() else 0
+        body = line[tag.end():]
+        jp, delim, _en = body.partition(DELIM[0])
+        found = SENTENCE.findall(jp)
+        if not found:
+            return None if nl < 0 and not delim else 0
+        first = found[0]
+        settled = len(found) >= 2 or bool(delim) or nl >= 0          # its sentence ending is followed by more
+        if not settled:
+            return None
+        if len(first.strip()) < FIRST_MIN_CHARS or not JAPANESE.search(first) or first.rstrip()[-1] not in '。！？!?…':
+            return 0
+        return lead + tag.end() + jp.index(first) + len(first)
+
+    def feed(self, text, final=False):
+        self.text += text
+        out = []
+        if self.cut is None:
+            n = self._first()
+            if n:
+                out.append(self.text[:n].strip())
+                self.cut = n
+            elif n == 0:
+                self.cut = 0
+        if final:
+            if self.cut:
+                head = self.text[:self.cut]
+                tag = TAG.match(head.lstrip('\r\n'))
+                rest = self.text[self.cut:]
+                first_line, nl, more = rest.partition('\n')
+                rest = ((tag.group(0).strip() + ' ' + first_line.strip()) if first_line.strip() and tag else first_line) + nl + more
+            else:
+                rest = self.text
+            if rest.strip():
+                out.append(rest.strip())
+        return out
+
+
 TERMINAL = '。！？!?…」』）)."\''
 DELIM = '\u27e8\u27e9'
 

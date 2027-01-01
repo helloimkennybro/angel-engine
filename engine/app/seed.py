@@ -30,6 +30,13 @@ SHIPPED_BEFORE = {
 }
 
 
+# Sections and touch places a newer app version took OUT of a character: when the shipped character no longer has one (and is not
+# marked "adult"), the update removes it from the user's copy too, Studio edits of it included (2.1.1: Yuuka's chest physics and
+# chest lines).
+REMOVED_SECTIONS = ('chest',)
+REMOVED_PLACES = ('chest',)
+
+
 def _section_hash(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
 
@@ -50,14 +57,65 @@ def _add_new_sections(shipped, target):
     add = {k: new[k] for k in NEW_SECTIONS if k in new and k not in mine}
     add.update({k: new[k] for k in NEW_SECTIONS if k in new and k in mine and mine[k] != new[k]
                 and _section_hash(mine[k]) in SHIPPED_BEFORE.get(k, ())})
-    if not add:
+    drop = [k for k in REMOVED_SECTIONS if k in mine and k not in new and new.get('adult') is not True]
+    if not add and not drop:
         return 0
     mine.update(add)
+    for k in drop:
+        del mine[k]
     indent = 1 if raw.startswith('{\n "') else 2
     with open(target + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(mine, f, ensure_ascii=False, indent=indent)
         f.write('\n')
     os.replace(target + '.tmp', target)
+    return 1
+
+
+def _drop_removed_places(shipped, target):
+    """An update for a lines.json the user already has: the touch places in REMOVED_PLACES that the shipped file no longer has are
+    removed from the user's LINES and SPAM. 1 if the file was updated."""
+    try:
+        with open(shipped, encoding='utf-8') as f:
+            new = json.load(f)
+        with open(target, encoding='utf-8') as f:
+            raw = f.read()
+        mine = json.loads(raw)
+    except (OSError, ValueError):
+        return 0
+    if not all(isinstance(d, dict) and isinstance(d.get('LINES'), dict) for d in (mine, new)):
+        return 0
+    changed = 0
+    for place in REMOVED_PLACES:
+        if place in new['LINES']:
+            continue
+        for key in ('LINES', 'SPAM'):
+            if isinstance(mine.get(key), dict) and place in mine[key]:
+                del mine[key][place]
+                changed = 1
+    if changed:
+        indent = 1 if raw.startswith('{\n "') else 2
+        with open(target + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump(mine, f, ensure_ascii=False, indent=indent)
+            f.write('\n')
+        os.replace(target + '.tmp', target)
+    return changed
+
+
+def _drop_removed_overrides(cid, shipped):
+    """The user's Studio edits of a section the shipped character no longer has (REMOVED_SECTIONS) go too. 1 if any did."""
+    try:
+        with open(shipped, encoding='utf-8') as f:
+            new = json.load(f)
+        from engine import pack
+        data = pack.user_overrides(cid)
+    except Exception:
+        return 0
+    gone = [k for k in REMOVED_SECTIONS if k in data and k not in new and new.get('adult') is not True]
+    if not gone:
+        return 0
+    for k in gone:
+        del data[k]
+    pack.save_overrides(cid, data)
     return 1
 
 
@@ -83,6 +141,10 @@ def seed_home():
             if os.path.exists(target):
                 if name == 'character.json':
                     copied += _add_new_sections(os.path.join(root, name), target)
+                    if root == os.path.join(src, top):
+                        copied += _drop_removed_overrides(top, os.path.join(root, name))
+                elif name == 'lines.json':
+                    copied += _drop_removed_places(os.path.join(root, name), target)
                 continue
             os.makedirs(target_dir, exist_ok=True)
             shutil.copy2(os.path.join(root, name), target)

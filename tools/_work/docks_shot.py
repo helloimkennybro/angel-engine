@@ -37,6 +37,9 @@ def screens_while_asleep():
 screens_while_asleep()
 from PIL import Image
 import pyglet
+sys.path.insert(0, os.path.join(GAME, 'tools'))
+from behind import keep_behind  # noqa: E402
+keep_behind()
 from engine.app.audio import Audio
 Audio.VOICE_VOLUME = 0.0
 Audio.MUSIC_VOLUME = 0.0

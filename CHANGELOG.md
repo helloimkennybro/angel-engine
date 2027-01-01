@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.1
+
+- **Jiggle physics removed from Yuuka.** Yuuka and Pajama Yuuka no longer have chest physics, a chest touch area or chest lines.
+  Updating removes them from your copy as well, including any Studio edits of them. The app runs characters without a chest
+  section (the Studio hides the chest tools for them).
+- **Chest physics and chest touch are for adult characters only.** They work only when a character's package says `"adult": true`;
+  the engine ignores them on any other character, and the CPM catalog check refuses a package that has them without it.
+- **Camellia** (an adult character) keeps her chest touch and now bounces when poked: a push on her Live2D model's own chest
+  physics, which swing it out and settle it as the creator tuned them.
+- **Faster replies.** Her voice starts on the first sentence while the brain is still writing the rest, on every spoken reply
+  (lecture mode already did this). On a Mac her brain writes two throw-away tokens at load, so her first reply after launch no
+  longer pays for the GPU's one-time setup (first word 3.0 s to 1.6 s, first sound 3.75 s to about 2 s, measured at the lowest
+  priority), and its memory stays wired between replies, so a reply after a pause no longer starts about 1.6 s later. On a PC without a graphics card, subtitles wait until her voice has started, so they don't slow it.
+- Tests: GUI test windows open behind whatever you are working on and never take the focus.
+
 ## 2.1.0
 
 - **MomoTalk looks like MomoTalk.** Rebuilt from the game's own MomoTalk screen and the open-source MomoTalk editor's colours: the
