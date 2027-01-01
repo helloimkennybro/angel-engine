@@ -1,41 +1,67 @@
-# Angel Engine 2.1.2
+# Angel Engine v1.1.0
 
-## What's new in 2.1.2
+Everything since 1.0.0, in one release (made for Blue Archive fans first).
 
-* **Pick her brain's quality.** In the first-start window (Quality) and in Settings > Advanced > Brain quality: on a Mac 4-bit (the
-  default), 6-bit or 8-bit; on a PC Q4_K_M (the default), Q5_K_M, Q6_K or Q8_0. Bigger is a little smarter, but slower, needs more
-  memory and is a bigger download.
-* **A faster voice choice for PCs without an NVIDIA card:** Settings > Voice & Mic > Voice quality > Faster (int8), about 2.6
-  times faster on a processor in our test. Not checked by ear yet; Full stays the default.
-* **Start on her first phrase** (Settings > Voice & Mic, off by default): she starts speaking on the words before her first comma
-  instead of waiting for the whole first sentence. Off until it has been checked by ear.
+## What's new
 
-## From 2.1.1
+**Docks, MomoTalk and her world**
+- **Docks:** small apps that belong to a character, each a round button under the gear that opens a panel on the right. The engine
+  ships the dock types and a character fills them in with JSON (`character.json` "docks"), so a package from the Library never brings
+  code. Two types:
+  - **messenger**: Yuuka's is **MomoTalk**, built to look like the game's: the pink title bar with the bold logo, her row from the
+    student list (picture, name, her last line, a red unread badge for replies that came while it was closed), a white chat pane
+    with her slate bubbles, Sensei's blue bubbles, and the game's "Reply" card with the field to type in. A message typed there is a
+    text: she texts back in short bubbles, one per line, and does not say it out loud. It is the same conversation as the chat.
+    With the app's glass on (not in Eco mode), its bars, cards and button are GelUI liquid glass; in Eco mode it is flat.
+  - **ledger**: Yuuka's is the **Seminar Ledger**. Write down what you spent; it adds up the month against her budget, and she comments
+    on each entry in her own voice. Her outfits share one book.
+- **Her colours:** the interface takes the character's own accent (`character.json` "theme") and changes with her (Pajama Yuuka is
+  violet). It is the first swatch in Settings > Appearance; picking another colour keeps yours.
+- **Categories in the Library:** characters are sorted by the game or series they are from (Blue Archive, Wuthering Waves, Original...),
+  one pill each above the cards, and search matches them. CPM packages name theirs in `package.json` "category".
+- **Menu music:** Blue Archive's Constant Moderato and Aoharu (Settings > Scene > Menu music), downloaded from the Blue Archive wiki with
+  her files (4.4 MB), hash-checked; neither is redistributed by the app.
+- **Her face in the docks on installed copies:** the app renders her thumbnail once from her own rig (it never ships her game art).
+- A character you already have gets the new sections of its definition (her colours, her docks) when the app updates; nothing you
+  changed in the Studio is touched.
 
-* **Jiggle physics removed from Yuuka**; chest physics and chest touch are for adult characters only (Camellia keeps hers).
-* **Faster replies on a Mac**, and subtitles that wait for her voice on PCs without a graphics card.
+**Characters**
+- **Jiggle physics removed from Yuuka.** Yuuka and Pajama Yuuka have no chest physics, chest touch area or chest lines; updating removes
+  them from your copy too, including any Studio edits of them. The app runs characters without a chest section.
+- **Chest physics and chest touch are for adult characters only** (`"adult": true` in the package); the engine ignores them on any other
+  character, and the CPM catalog check refuses a package that has them without it. Camellia (an adult character) bounces when poked,
+  on her Live2D model's own physics.
+- Camellia no longer ships inside the app: she is installed from Settings > Library (CPM) only. The app carries only the characters
+  marked as bundled (the two Yuukas). Installing a character from a shop zip in Downloads works again, and Camellia's package no
+  longer names a breath file she doesn't have.
 
-## From 2.1.0
+**Quality choices**
+- **Voice quality:** on a Mac Full (F16, the default and the one checked by ear), High (Q8_0), Medium (Q6_K), Smaller (Q5_K) or Smallest
+  (Q4_K); on a PC without an NVIDIA card Full (FP32, the default) or Faster (int8, about 2.6 times faster on a processor in our test,
+  not checked by ear yet). In the first-start window (Quality) and Settings > Voice & Mic.
+- **Brain quality:** on a Mac MLX 4-bit (the default, 4.6 GB), 6-bit (6.7 GB) or 8-bit (8.7 GB); on a PC GGUF Q4_K_M (the default,
+  5.0 GB), Q5_K_M, Q6_K or Q8_0 (8.7 GB). In the first-start window and Settings > Advanced > Brain quality. Bigger is a little
+  smarter but slower and needs more memory. Each is pinned to an exact file with its checksum; hidden when she runs a model you
+  picked yourself or an API.
 
-* **MomoTalk that looks like MomoTalk**, in GelUI glass on computers that run the app's glass effects (flat in Eco mode), and her
-  face in MomoTalk and the Library on installed copies.
+**Speed**
+- Her voice starts on the first sentence while the brain is still writing the rest, on every spoken reply.
+- On a Mac her brain warms the GPU at load and keeps its memory wired between replies, so the first reply and a reply after a pause
+  don't start late.
+- **Setup prepares every voice clip (Mac)** before she starts, so nothing is left encoding while you talk to her. Skip still starts
+  her at once.
+- **Start on her first phrase** (Settings > Voice & Mic, off by default): her voice starts on the words before the first comma. On a
+  Mac her first chunk came 0.2-0.8 s sooner in our test. That pause can sound different, so it stays off until checked by ear.
+- The background read-back check of her voice is off (on a 16 GB Mac it slowed her next reply to 5-10 s). The microphone still works.
+- On a PC without a graphics card, subtitles wait until her voice has started, so they don't slow it.
 
-## Also in 2.1 (from 1.2.0)
-
-* **Docks: little apps that belong to her.** Yuuka has MomoTalk (text her; she texts back without speaking) and the **Seminar
-  Ledger** (log what you spend; she comments in her own voice).
-* **Her colours.** The app follows her accent colour: blue for Yuuka, violet for Pajama Yuuka.
-* **Categories in the Library** (Blue Archive, Wuthering Waves, Original...).
-* **Made for Blue Archive fans first**, with Constant Moderato and Aoharu as menu music; other games' characters come through the Library.
-* **Pick her voice quality**, a first-start window in the app's look, faster replies after the first launch, Camellia as a Library
-  character, a Windows voice start fix, and the MIT licence.
-
-
-> **A fan project, made for fun.** It still has rough edges (see Known problems). Your chats and settings live in the Angel Engine folder,
-> see below.
-
-Angel Engine is a desktop companion: an animated, voiced 2D character you chat with, with a local brain, a cloned Japanese voice,
-touch reactions (head pats), English subtitles, a lecture mode and editors for rigs, animations, touch areas and the voice.
+**Also**
+- The first-start window has the app's glass look (GelUI), and prepares the voice of the character being launched.
+- A Hugging Face voice repo of .gguf files is explained instead of being called "not an Irodori-TTS model".
+- Windows: her voice no longer hangs at start on some PCs (the audio decoder waited for keyboard input).
+- Licence: Angel Engine's code, logo and icons are under the MIT licence; the bundled `ffmpeg` comes with its GPL licence texts,
+  build details and source links (`docs/third_party/ffmpeg/`).
+- Tests: GUI test windows open behind your work; the Windows test logs how much processor time each program uses.
 
 ## Downloads
 
@@ -88,12 +114,12 @@ lines). On first launch the setup window asks before it fetches a character's fi
 * The macOS app is ad-hoc signed only. Intel Macs are not built.
 
 **Speed and memory**
-* On a 16 GB Mac the brain (about 4.4 GB), the voice and its read-back checker (about 1.2 GB) leave little room: expect swapping if you run
+* On a 16 GB Mac the brain (about 4.4 GB), and the voice leave little room: expect swapping if you run
   other heavy apps. On 8 GB machines turn on Eco mode (Settings > Advanced; it is on automatically for low-memory machines).
 * On an Apple-silicon Mac her voice starts about 0.5 s after a sentence of her reply is written (speech.cpp on Metal). After a fresh install
-  the setup window prepares her voice clips for the emotions she uses most (once, at the lowest priority, mostly while the brain still
-  downloads; Skip is there); the others are prepared later while she is quiet. A sentence in an emotion that is not prepared yet waits
-  for its clips once (up to about 15 s).
+  the setup window prepares all of her voice clips once (at the lowest priority, mostly while the brain still downloads; Skip is
+  there). If you skip it, the rest is prepared while she is quiet, and a sentence in an emotion that is not prepared yet waits for
+  its clips once (up to about 15 s).
 * A few short frame hitches (about 0.1 s) happen when the subtitle translator loads, shortly after launch.
 
 **Brain and voice**

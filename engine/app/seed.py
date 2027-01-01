@@ -26,12 +26,12 @@ NEW_SECTIONS = ('theme', 'docks')                  # sections a newer app versio
 # A section the user has that is byte-for-byte one an older app version shipped (sha256 of its sorted JSON) is replaced by the new
 # one: they never changed it, so the update may. Anything else they have stays theirs.
 SHIPPED_BEFORE = {
-    'docks': {'240ce2b8d1b96eaa9d1f3bcce2521886da29c9e45f637148db45bba6013f303f'},      # Yuuka 1.2.0 (MomoTalk in the first colours)
+    'docks': {'240ce2b8d1b96eaa9d1f3bcce2521886da29c9e45f637148db45bba6013f303f'},      # Yuuka's docks as first released (MomoTalk in the first colours; that release was folded into v1.1.0)
 }
 
 
 # Sections and touch places a newer app version took OUT of a character: when the shipped character no longer has one (and is not
-# marked "adult"), the update removes it from the user's copy too, Studio edits of it included (2.1.1: Yuuka's chest physics and
+# marked "adult"), the update removes it from the user's copy too, Studio edits of it included (v1.1.0: Yuuka's chest physics and
 # chest lines).
 REMOVED_SECTIONS = ('chest',)
 REMOVED_PLACES = ('chest',)

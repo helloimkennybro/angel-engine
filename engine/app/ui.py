@@ -2584,7 +2584,7 @@ class AssistantUI(GalleryMixin, DockMixin):
         L.live(lambda: arcade.draw_texture_rect(self.logo, arcade.LBWH(x0, y - 52, logo_size, logo_size)))
         L.text(self.head('ab1', 'Angel Engine', 20, NAVY), x0 + 60, y - 25, p)
         from engine.version import VERSION
-        L.text(self.tx('ab3', 'A calm home for your character  ·  version ' + VERSION, 10.5, MUTED),
+        L.text(self.tx('ab3', 'A calm home for your character  ·  v' + VERSION, 10.5, MUTED),
                x0 + 60, y - 45, p)
         lines = [('Voice', 'Irodori-TTS, cloned from her in-game lines'),
                  ('Ears', 'kotoba-whisper speech recognition'),

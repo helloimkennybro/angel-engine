@@ -67,7 +67,7 @@ ACTIVE = False                                       # the current character has
 def configure(character):
     """The chest map (circles, roots, tie, rigid parts, in the frame bone's space) and its physics tuning
     (character.json "chest"). Only for a character marked "adult": true that has a full chest map; every other character (Yuuka
-    has none since 2.1.1) gets NoChest."""
+    has none since v1.1.0) gets NoChest."""
     global ACTIVE
     from engine.behavior.touch import is_adult
     cfg = getattr(character, 'cfg', character)           # (a character pack, or its character.json as a dict)
