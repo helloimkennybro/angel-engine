@@ -424,6 +424,7 @@ class Touch:
     """The app's half (see the module doc). process=True: the logic runs in touch_worker.py; False (headless,
     tests), or if the worker can't start: inline, on update()'s clock."""
     SHARED = ('need', 'count', 'heat', 'last_line', 'said', 'patting', 'waiting', 'COOLDOWN', 'pokes', 'spamming')
+    MAKING_MAX = 30.0                                # a line that never starts stops counting as being made after this (s)
 
     def __init__(self, model, ctrl, say, cancel=None, seed=None, process=False):
         """say(line) -> a token for the spoken line (or None); cancel(token) -> True if it hadn't started yet."""
@@ -431,6 +432,7 @@ class Touch:
         self.logic, self.proc = None, None
         self.inbox = queue.Queue()                   # commands from the worker (its relay thread)
         self.rids = {}                               # line token -> the app's response id
+        self.making = None                           # (rid, since): a touch line asked for that has not started playing yet
         self.status_sent = None
         self.pressed = False                         # (mirror) a press is down
         self.touched_at = -1e9                       # time.monotonic() of the last press or drag on her
@@ -528,7 +530,12 @@ class Touch:
         if self.logic is not None:
             self.t_inline += dt
         c = self.ctrl                                # answering, or her voice still playing
-        busy = c.state in ('THINKING', 'SPEAKING') or bool(c.chunks) or bool(c.audio and c.audio.talking())
+        m = self.making                              # or a line of hers still being made: her voice takes a moment (seconds on a
+        if m is not None:                            # slow PC), and lines asked for meanwhile piled up and all played (2027-01-02)
+            sp = c.speech
+            if (sp is not None and sp.get('rid') == m[0]) or m[0] in c.retired or time.monotonic() - m[1] > self.MAKING_MAX:
+                m = self.making = None
+        busy = m is not None or c.state in ('THINKING', 'SPEAKING') or bool(c.chunks) or bool(c.audio and c.audio.talking())
         generating = c.state == 'THINKING' or (c.state == 'REACTING' and getattr(c, 'prev', None) == 'THINKING')
         status = (busy, c.fluster_left > 0, generating)
         if status != self.status_sent:
@@ -610,6 +617,7 @@ class Touch:
                 rid = self.say(line)
                 if rid is not None:
                     self.rids[token] = rid
+                    self.making = (rid, time.monotonic())
                     for old in [k for k in self.rids if k < token - 8]:
                         del self.rids[old]           # (long played: nothing left to cancel)
                 self._send(['said', self._clock(), token, rid is not None])

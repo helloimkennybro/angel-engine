@@ -1,5 +1,13 @@
 """The app: window, interface, setup window, Studio."""
 import sys
+import os
+
+import pyglet
+
+# pyglet checks for a GL error after EVERY GL call by default (glGetError, plus an import inside the check): ~540 calls and
+# ~1.7 ms of every frame (measured 2027-01-02). It is a debugging aid; errors it would raise show up as wrong pictures anyway.
+# Set before pyglet.gl is first imported (by arcade). ANGEL_DEBUG_GL=1 turns it back on.
+pyglet.options.debug_gl = os.environ.get('ANGEL_DEBUG_GL') == '1'
 
 
 def _screens_while_asleep():

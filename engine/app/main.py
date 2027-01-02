@@ -557,6 +557,9 @@ class Viewer(arcade.Window):
         self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel,
                            process=visible)          # its logic in its own process (touch_worker.py)
         self.touch_waiting = None                    # (rid, text, since): a touch line not playing yet
+        from engine.app.perf_report import PerfReport
+        self.perf = PerfReport(self)                 # data/performance.txt: frame times and which chip draws the window
+        self._frame_dt, self._frame_t0 = 0.0, time.perf_counter()
         self.focus = list(self.CENTER)
         self.zoom = self.START_ZOOM
         self.background_color = PALETTE['canvas']
@@ -1517,6 +1520,7 @@ class Viewer(arcade.Window):
         translator.warm()
 
     def on_update(self, dt):
+        self._frame_dt, self._frame_t0 = dt, time.perf_counter()
         pick.drain()
         if self._load_models_pending and not self.ctrl.intro:
             self._start_model_loading()
@@ -1618,6 +1622,7 @@ class Viewer(arcade.Window):
         self.model.draw(self.frame_view())
         if self.ui:
             self.ui.draw()
+        self.perf.frame(self._frame_dt, time.perf_counter() - self._frame_t0)
 
     def on_mouse_motion(self, x, y, dx, dy):
         if self.ui:
