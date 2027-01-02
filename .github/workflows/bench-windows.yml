@@ -1,0 +1,99 @@
+name: bench-windows
+# Diagnosis on a Windows machine (GitHub's: 2 cores, no graphics card, so the window is drawn in software):
+# where a frame's time goes, and the head-pat line tests (a switch mid-line, spamming her head).
+# It installs the released CPU installer and puts this commit's code on top. Never what is released.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'release whose CPU installer to start from'
+        default: v1.1.1
+      sha256:
+        description: 'that installer sha256'
+        default: 12D4AD30BCF21CFBDF72C98B14785027B451D94AD3F7E8DF373447BCFF039C10
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 170
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      GALLIUM_DRIVER: llvmpipe
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the released CPU installer, then this commit's code on top
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ${{ inputs.release }} -R ${{ github.repository }} -p AngelEngine-windows-x64-CPU-Setup.exe
+          if ((Get-FileHash AngelEngine-windows-x64-CPU-Setup.exe -Algorithm SHA256).Hash -ne '${{ inputs.sha256 }}') { throw "not the pinned installer" }
+          $p = Start-Process .\AngelEngine-windows-x64-CPU-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "setup exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          Copy-Item -Recurse -Force engine, tools, asset_downloader.py, run.py "$app\app"
+      - name: A software graphics driver (no graphics card on this machine)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw "not the pinned Mesa" }
+          7z x mesa.7z -omesa x64 -r | Out-Null
+          Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll "$env:LOCALAPPDATA\Programs\Angel Engine\python"
+      - name: First start (downloads everything), one message
+        shell: pwsh
+        env:
+          ANGEL_FIRSTRUN_AUTO: '1'
+        run: |
+          $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
+          New-Item -ItemType Directory -Force $env:ANGEL_HOME, shots | Out-Null
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" "$app\app\tools\installed_test.py" --app "$app\app" --shots "$PWD\shots" --minutes 40
+          & "$app\python\python.exe" "$app\app\asset_downloader.py" yuuka_pajama --yes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Where a frame's time goes (idle, patting)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" "$app\app\tools\_work\frame_profile.py" --no-voice
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Head-pat lines - switch outfit while a line is being made, then spam
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          VOICE_WAIT: '900'
+          PAT_SECONDS: '240'
+        run: |
+          $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" "$app\app\tools\_work\touch_switch_test.py"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Head-pat lines - switch outfit while she is saying a line
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          VOICE_WAIT: '900'
+          PAT_SECONDS: '240'
+          SWITCH_WHEN: speaking
+        run: |
+          $env:ANGEL_HOME = "$env:LOCALAPPDATA\Angel Engine"
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          & "$app\python\python.exe" "$app\app\tools\_work\touch_switch_test.py"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Keep the reports
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($f in "$env:LOCALAPPDATA\Angel Engine\data\performance.txt", "$env:LOCALAPPDATA\Angel Engine\data\voice\voice_server.log") {
+            if (Test-Path $f) { Copy-Item $f shots\; Write-Output "== $f"; Get-Content $f -Tail 60 } }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-windows
+          path: |
+            shots/*.txt
+            shots/*.log
+          retention-days: 7

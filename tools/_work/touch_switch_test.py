@@ -75,7 +75,9 @@ def pat(px, py, every=0.4):
 if win.ctrl.intro:
     win.skip_intro()
 frames(60)
-while win.voice is not None and not win.voice.ready.is_set() and time.perf_counter() - t0 < 180:
+VOICE_WAIT = float(os.environ.get('VOICE_WAIT') or 180)      # a slow PC (CI's 2 cores) needs longer
+PAT_SECONDS = float(os.environ.get('PAT_SECONDS') or 75)
+while win.voice is not None and not win.voice.ready.is_set() and time.perf_counter() - t0 < VOICE_WAIT:
     frames(10); time.sleep(0.05)
 check('her voice is ready', win.voice is not None and win.voice.ready.is_set())
 wrap_touch()
@@ -101,12 +103,12 @@ if DELAY and win.voice is not None:
 px, py = head_point()
 # ---- 1. a switch while a line is being made
 t = time.perf_counter()
-while not requested and time.perf_counter() - t < 90:
+while not requested and time.perf_counter() - t < max(90, PAT_SECONDS):
     pat(px, py)
 check('a head-pat line was asked for', bool(requested), len(requested))
 if os.environ.get('SWITCH_WHEN') == 'speaking':     # mid-line: while she is saying it, not while it is being made
     t = time.perf_counter()
-    while win.ctrl.speech is None and time.perf_counter() - t < 30:
+    while win.ctrl.speech is None and time.perf_counter() - t < max(30, PAT_SECONDS):
         frames(2)
     frames(20)
     check('switched while she was saying the line', win.ctrl.speech is not None)
@@ -118,7 +120,7 @@ frames(60)
 px, py = head_point()
 n_before = len(requested)
 t = time.perf_counter()
-while time.perf_counter() - t < 75:
+while time.perf_counter() - t < PAT_SECONDS:
     pat(px, py)
 after = [s for s in shown if s[0] >= requested[n_before - 1][0]]
 texts = [s[1] for s in after]

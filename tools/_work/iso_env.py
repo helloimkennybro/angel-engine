@@ -8,9 +8,10 @@ import tempfile
 
 def isolate(character='yuuka', bundled=('yuuka', 'yuuka_pajama'), characters=True):
     game = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+    home = os.environ.get('ANGEL_HOME')                 # an installed copy: the user's files live there, not next to the code
     data = tempfile.mkdtemp(prefix='angel_iso_data_')
     try:
-        with open(os.path.join(game, 'data', 'settings.json'), encoding='utf-8') as f:
+        with open(os.path.join(home or game, 'data', 'settings.json'), encoding='utf-8') as f:
             settings = json.load(f)
     except (OSError, ValueError):
         settings = {}
@@ -23,6 +24,6 @@ def isolate(character='yuuka', bundled=('yuuka', 'yuuka_pajama'), characters=Tru
         return data, None
     chars = tempfile.mkdtemp(prefix='angel_iso_chars_')
     for name in bundled:
-        os.symlink(os.path.join(game, 'characters', name), os.path.join(chars, name))
+        os.symlink(os.path.join(home or game, 'characters', name), os.path.join(chars, name), target_is_directory=True)
     os.environ['ANGEL_CHARACTERS_DIR'] = chars
     return data, chars
