@@ -1,0 +1,42 @@
+name: diag-launcher
+# Why AngelEngine.exe (the Windows launcher that runs Python inside itself) does or does not start: installs a built CPU
+# installer from another run and starts the exe with its output captured. No models, a few minutes.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: windows-installer run whose CPU installer to test
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download ${{ inputs.run_id }} -R ${{ github.repository }} -n AngelEngine-windows-x64-cpu-Setup -D setup
+          $s = Get-ChildItem setup -Filter *.exe | Select-Object -First 1
+          $p = Start-Process $s.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          "installer exit $($p.ExitCode)"
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\Angel Engine" | Format-Table Name, Length
+      - name: Start it with its output captured
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          Set-Content probe.py "import sys, os`nprint('executable', sys.executable)`nprint('prefix', sys.prefix)`nprint('path', sys.path)`nprint('home', os.environ.get('ANGEL_HOME'))`nimport numpy, PIL, pyglet, arcade`nprint('imports ok')"
+          function Run($name, $argList, $wait) {
+            $p = Start-Process "$app\AngelEngine.exe" -ArgumentList $argList -RedirectStandardOutput "$name.out" -RedirectStandardError "$name.err" -PassThru -WorkingDirectory $PWD
+            if (-not $p.WaitForExit($wait * 1000)) { "== $name still running after $wait s (pid $($p.Id))"; Stop-Process $p -Force } else { "== $name exit code $($p.ExitCode)" }
+            "-- stdout"; Get-Content "$name.out" -ErrorAction SilentlyContinue | Select-Object -Last 40
+            "-- stderr"; Get-Content "$name.err" -ErrorAction SilentlyContinue | Select-Object -Last 60
+          }
+          Run 'script' @("$PWD\probe.py") 120
+          Run 'dash_c' @('-c', '"import sys; print(sys.version)"') 60
+          Run 'app' @() 90
+          "-- app's own logs"
+          Get-ChildItem "$env:LOCALAPPDATA\Angel Engine" -Recurse -Include *.log, *.txt -ErrorAction SilentlyContinue | ForEach-Object { "### $($_.FullName)"; Get-Content $_ -Tail 30 }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 8 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message
