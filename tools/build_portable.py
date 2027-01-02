@@ -134,6 +134,8 @@ WIN_LAUNCHER_C = r'''
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <io.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
 typedef int (*py_main_t)(int, wchar_t **);
@@ -157,6 +159,13 @@ static void give_std_handle(DWORD which, DWORD access) {
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
     HANDLE nul = CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
     if (nul != INVALID_HANDLE_VALUE) SetStdHandle(which, nul);
+}
+
+static void give_std_stream(FILE *f, const wchar_t *mode) {
+    /* The C runtime read its standard streams when the program started, before give_std_handle: reopen a missing one on the
+       null device, so Python (which shares this runtime, ucrtbase: this program is built with /MD) finds sys.stdin/stdout/stderr
+       instead of None, as under the console python.exe. */
+    if (_fileno(f) < 0) _wfreopen(L"NUL", mode, f);       /* (-2: no stream, in a windowed program) */
 }
 
 int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR cmdline, int show) {
@@ -183,6 +192,9 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR cmdline, int show) {
     give_std_handle(STD_INPUT_HANDLE, GENERIC_READ);
     give_std_handle(STD_OUTPUT_HANDLE, GENERIC_WRITE);
     give_std_handle(STD_ERROR_HANDLE, GENERIC_WRITE);
+    give_std_stream(stdin, L"r");
+    give_std_stream(stdout, L"w");
+    give_std_stream(stderr, L"w");
     swprintf_s(dll, MAX_PATH, L"%s\\python312.dll", py);
     HMODULE m = LoadLibraryExW(dll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     py_main_t py_main = m ? (py_main_t)GetProcAddress(m, "Py_Main") : NULL;
@@ -498,7 +510,7 @@ def build_windows(out, version, variant='cpu'):
             res = []
     if shutil.which('cl'):
         try:
-            run(['cl', '/nologo', '/O2', '/DUNICODE', '/D_UNICODE', src, *res, '/Fe:' + os.path.join(folder, 'AngelEngine.exe'), '/link', '/SUBSYSTEM:WINDOWS', 'user32.lib', 'shell32.lib'],
+            run(['cl', '/nologo', '/O2', '/MD', '/DUNICODE', '/D_UNICODE', src, *res, '/Fe:' + os.path.join(folder, 'AngelEngine.exe'), '/link', '/SUBSYSTEM:WINDOWS', 'user32.lib', 'shell32.lib'],
                 cwd=os.path.dirname(src))
             built = os.path.isfile(os.path.join(folder, 'AngelEngine.exe'))
         except RuntimeError:

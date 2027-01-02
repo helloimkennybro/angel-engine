@@ -2,6 +2,8 @@
 import os
 import sys
 
+if sys.stdin is None:                          # a windowed program has no input either: read as an empty one (not a crash at .isatty())
+    sys.stdin = open(os.devnull, 'r', encoding='utf-8')
 if sys.stdout is None or sys.stderr is None:   # a windowed program with no output (Windows AngelEngine.exe): print() goes nowhere,
     _null = open(os.devnull, 'w', encoding='utf-8')          # and the helpers it starts (voice, touch) inherit the same, not a broken pipe
     sys.stdout, sys.stderr = sys.stdout or _null, sys.stderr or _null

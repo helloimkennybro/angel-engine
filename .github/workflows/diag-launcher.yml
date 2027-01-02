@@ -24,19 +24,33 @@ jobs:
           $p = Start-Process $s.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           "installer exit $($p.ExitCode)"
           Get-ChildItem "$env:LOCALAPPDATA\Programs\Angel Engine" | Format-Table Name, Length
+      - name: Software OpenGL (this machine has no graphics card)
+        run: |
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw "not the pinned Mesa" }
+          7z x mesa.7z -omesa x64 -r | Out-Null
+          Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll "$env:LOCALAPPDATA\Programs\Angel Engine"
       - name: Start it with its output captured
+        env:
+          GALLIUM_DRIVER: llvmpipe
         run: |
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
           Set-Content probe.py "import sys, os`nprint('executable', sys.executable)`nprint('prefix', sys.prefix)`nprint('path', sys.path)`nprint('home', os.environ.get('ANGEL_HOME'))`nimport numpy, PIL, pyglet, arcade`nprint('imports ok')"
           function Run($name, $argList, $wait) {
             $p = Start-Process "$app\AngelEngine.exe" -ArgumentList $argList -RedirectStandardOutput "$name.out" -RedirectStandardError "$name.err" -PassThru -WorkingDirectory $PWD
-            if (-not $p.WaitForExit($wait * 1000)) { "== $name still running after $wait s (pid $($p.Id))"; Stop-Process $p -Force } else { "== $name exit code $($p.ExitCode)" }
+            if (-not $p.WaitForExit($wait * 1000)) {
+              $w = (Get-Process -Id $p.Id).MainWindowTitle
+              "== $name still running after $wait s (pid $($p.Id)), window: '$w'"
+              Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Format-Table Id, ProcessName, Description, MainWindowTitle
+              Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
+            } else { "== $name exit code $($p.ExitCode)" }
             "-- stdout"; Get-Content "$name.out" -ErrorAction SilentlyContinue | Select-Object -Last 40
             "-- stderr"; Get-Content "$name.err" -ErrorAction SilentlyContinue | Select-Object -Last 60
           }
           Run 'script' @("$PWD\probe.py") 120
           Run 'dash_c' @('-c', '"import sys; print(sys.version)"') 60
           Run 'app' @() 90
+          Run 'app_no_redirect_stdin' @('--no-voice') 60
           "-- app's own logs"
           Get-ChildItem "$env:LOCALAPPDATA\Angel Engine" -Recurse -Include *.log, *.txt -ErrorAction SilentlyContinue | ForEach-Object { "### $($_.FullName)"; Get-Content $_ -Tail 30 }
           Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 8 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message

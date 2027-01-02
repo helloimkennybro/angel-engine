@@ -113,6 +113,8 @@ jobs:
           if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw "not the pinned Mesa" }
           7z x mesa.7z -omesa x64 -r | Out-Null
           Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll "$env:LOCALAPPDATA\Programs\Angel Engine\python"
+          # (and next to AngelEngine.exe: Windows looks for opengl32.dll beside the program that started, which is now the launcher)
+          Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll "$env:LOCALAPPDATA\Programs\Angel Engine"
       - name: Probe (diagnosis) - torch imports in a child process, with and without CREATE_NO_WINDOW
         if: ${{ inputs.from_run }}
         shell: pwsh
