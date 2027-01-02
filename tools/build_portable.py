@@ -140,9 +140,18 @@ WIN_LAUNCHER_C = r'''
 #include <wchar.h>
 typedef int (*py_main_t)(int, wchar_t **);
 
+static void set_env(const wchar_t *name, const wchar_t *value) {
+    /* Both copies of the environment: Windows' own (for the helpers this program starts) and the C runtime's, which Python
+       reads for os.environ. This program shares that runtime with Python (/MD), and the runtime copied the environment when
+       the program started: SetEnvironmentVariableW alone would leave Python without ANGEL_HOME (it then looked for her
+       files in the wrong place). */
+    SetEnvironmentVariableW(name, value);
+    _wputenv_s(name, value);
+}
+
 static void set_default(const wchar_t *name, const wchar_t *value) {
     wchar_t tmp[8];
-    if (!GetEnvironmentVariableW(name, tmp, 8)) SetEnvironmentVariableW(name, value);
+    if (!GetEnvironmentVariableW(name, tmp, 8)) set_env(name, value);
 }
 
 static int python_mode(const wchar_t *a) {
@@ -183,11 +192,11 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR cmdline, int show) {
     CreateDirectoryW(cache, NULL);
     swprintf_s(cache, MAX_PATH, L"%s\\cache\\pycache", home);
     swprintf_s(py, MAX_PATH, L"%s\\python", dir);
-    SetEnvironmentVariableW(L"ANGEL_HOME", home);
-    SetEnvironmentVariableW(L"PYTHONHOME", py);
-    SetEnvironmentVariableW(L"PYTHONPYCACHEPREFIX", cache);
-    SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
-    SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
+    set_env(L"ANGEL_HOME", home);
+    set_env(L"PYTHONHOME", py);
+    set_env(L"PYTHONPYCACHEPREFIX", cache);
+    set_env(L"PYTHONNOUSERSITE", L"1");
+    set_env(L"PYTHONUTF8", L"1");
     set_default(L"ANGEL_BUILD", L"@VARIANT@");
     give_std_handle(STD_INPUT_HANDLE, GENERIC_READ);
     give_std_handle(STD_OUTPUT_HANDLE, GENERIC_WRITE);

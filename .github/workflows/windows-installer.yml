@@ -170,6 +170,12 @@ jobs:
         run: |
           Get-Process python, AngelEngine, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*Angel Engine*" } | Stop-Process -Force
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
+          # Python inside AngelEngine.exe must see the launcher's settings (where her files are), not only Windows
+          Set-Content envprobe.py "import os, sys`nopen(sys.argv[1], 'w', encoding='utf-8').write(os.environ.get('ANGEL_HOME', '') + '|' + str(sys.stdin is not None))"
+          Start-Process "$app\AngelEngine.exe" -ArgumentList "$PWD\envprobe.py", "$PWD\envprobe.txt" -Wait
+          $probe = Get-Content envprobe.txt -ErrorAction SilentlyContinue
+          "Python inside AngelEngine.exe: ANGEL_HOME|stdin = $probe"
+          if ($probe -ne "$env:LOCALAPPDATA\Angel Engine|True") { throw "Python inside AngelEngine.exe does not see where her files are" }
           Start-Process "$app\AngelEngine.exe"
           Start-Sleep 75
           Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Format-Table Id, ProcessName, Description, MainWindowTitle, WorkingSet64
@@ -182,6 +188,7 @@ jobs:
           [System.Drawing.Graphics]::FromImage($im).CopyFromScreen(0, 0, 0, 0, $im.Size)
           New-Item -ItemType Directory -Force shots | Out-Null; $im.Save("$PWD\shots\installed_3_desktop.png")
           if (-not ($mine | Where-Object { $_.MainWindowTitle })) { throw "no Angel Engine window after 75 s" }
+          if ($mine | Where-Object { $_.MainWindowTitle -like '*first run*' }) { throw "the setup window opened: it did not find the files the first run downloaded" }
           Get-Process AngelEngine, python, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
       - name: Uninstall (the program goes, the user's files stay)
         shell: pwsh
