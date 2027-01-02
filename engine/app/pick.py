@@ -47,6 +47,42 @@ def pick_file(kind, prompt, done):
     return True
 
 
+def pick_folder(prompt, done):
+    """done(folder or None) is called from drain(). One dialog at a time."""
+    global _busy
+    if _busy:
+        return False
+    _busy = True
+
+    def work():
+        global _busy
+        path = None
+        try:
+            if sys.platform == 'darwin':
+                out = subprocess.run(['osascript', '-e', 'POSIX path of (choose folder with prompt "%s")' % prompt],
+                                     capture_output=True, text=True, timeout=900)
+                path = out.stdout.strip() or None
+            else:
+                import tkinter
+                from tkinter import filedialog
+                root = tkinter.Tk()
+                root.withdraw()
+                path = filedialog.askdirectory(title=prompt, mustexist=True) or None
+                root.destroy()
+        except Exception:
+            path = None
+        _busy = False
+        _answers.put((done, os.path.normpath(path) if path and os.path.isdir(path) else None))
+
+    threading.Thread(target=work, daemon=True).start()
+    return True
+
+
+def later(fn, value):
+    """Run fn(value) on the window's thread at its next update (from a helper thread)."""
+    _answers.put((fn, value))
+
+
 def drain():
     """Run the callbacks of finished dialogs (call from the window's update)."""
     while True:

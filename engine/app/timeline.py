@@ -6,11 +6,12 @@ load phases land on the app's own timeline. Off: one environment lookup at impor
 import os
 import time
 
+from engine import paths as _paths
+
 ENABLED = os.environ.get('ANGEL_TIMELINE') == '1'
 ROOT = not os.environ.get('ANGEL_TIMELINE_T0')                   # the app itself, not a helper it spawned
 T0 = float(os.environ['ANGEL_TIMELINE_T0']) if not ROOT else time.perf_counter()
-PATH = os.path.join(os.environ.get('ANGEL_DATA_DIR') or (os.path.join(os.environ['ANGEL_HOME'], 'data') if os.environ.get('ANGEL_HOME') else
-                    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'data')), 'launch_timeline.log')
+PATH = os.path.join(_paths.DATA, 'launch_timeline.log')     # (engine/paths.py: it follows a moved home)
 if ENABLED and ROOT:                                             # children (voice server) share this zero
     os.environ['ANGEL_TIMELINE_T0'] = repr(T0)
 

@@ -720,6 +720,8 @@ class AssistantUI(GalleryMixin, DockMixin):
         self.confirm_until = 0.0
         self.uninstall_confirm = ('', 0.0)           # (which removal button, until when its second click confirms)
         self._home_size = None                       # bytes in the user's folder (Remove everything says how much), None = counting
+        self._files = None                           # her files' place: {'used', 'free'} (counted on a helper thread), None = not yet
+        self._files_move = None                      # a move of her files: {'to', 'state': confirm | moving | failed, 'until', 'done', 'total'}
         self.status, self.state, self.info = ('LOADING', 'load'), 'IDLE', {}
         self.card_text, self.card_english, self.card_until, self.card_p, self.pending = '', '', 0.0, 0.0, None
         self._pkg_poll_started = False
@@ -2153,7 +2155,7 @@ class AssistantUI(GalleryMixin, DockMixin):
                 ('toggle', 'skip_intro', 'Skip the opening', 'Start straight in her idle, no cutscene.'),
                 ('slider', 'card_speed', 'Speech card typing', 'How fast her line types in on the card.'),
                 ('slider', 'card_stay', 'Speech card stays', 'How long the card stays after she speaks.'),
-                ('slider', 'zoom_max', 'Zoom limit', 'How far scrolling zooms in.')] + self._uninstall_rows(),
+                ('slider', 'zoom_max', 'Zoom limit', 'How far scrolling zooms in.')] + self._files_rows() + self._uninstall_rows(),
             'Manual': [
                 ('info', 'm1', 'Headpat', '', 'Drag over her head'),
                 ('info', 'm2', 'Poke', '', 'Click her head or chest'),
@@ -2176,6 +2178,78 @@ class AssistantUI(GalleryMixin, DockMixin):
                  'Open Studio', False)],
         }[self.section]
 
+    def _files_rows(self):
+        """Settings > Advanced: where her files are (chats, characters, models: many GB) and moving them to another folder or drive
+        (engine/app/home_place.py). The app restarts after a move."""
+        from engine.app import home_place
+        why = home_place.movable()
+        if why:
+            return [('info', 'files_move', 'Her files', why, 'Beside the code')]
+        if self._files is None:
+            self._files = {}
+
+            def count():
+                self._files = {'used': home_place.used_bytes(), 'free': home_place.free_bytes(home_place.current())}
+            threading.Thread(target=count, name='files-size', daemon=True).start()
+        f, mv = self._files, self._files_move
+        where = home_place.current()
+        size = (' · %.1f GB, %.0f GB free there' % (f['used'] / 1e9, f['free'] / 1e9)) if f.get('used') is not None else ''
+        label = 'Move...'
+        if mv and mv['state'] == 'moving':
+            label = '%d%%' % (100 * mv['done'] / max(1, mv['total']))
+            where = 'Moving to ' + mv['to']
+            size = ''
+        elif mv and mv['state'] == 'confirm' and time.perf_counter() < mv['until']:
+            label = 'Confirm?'
+            where = 'Move to ' + mv['to'] + '? Angel Engine restarts afterwards.'
+            size = ''
+        return [('button', 'files_move', 'Her files', where + size, label, False)]
+
+    def _files_click(self):
+        """Move...: pick a folder; Confirm?: copy her files there, then restart (the old copy goes at the next start)."""
+        from engine.app import home_place
+        mv = self._files_move
+        if mv and mv['state'] == 'moving':
+            return
+        if mv and mv['state'] == 'confirm' and time.perf_counter() < mv['until']:
+            mv.update(state='moving', done=0, total=1)
+
+            def progress(done, total):
+                mv['done'], mv['total'] = done, total
+
+            def finished(err):
+                pick.later(lambda _v: self._files_moved(err), None)
+            home_place.move_async(mv['to'], progress, finished)
+            self.toast('Moving her files... (keep Angel Engine open)')
+            return
+
+        def chosen(folder):
+            if not folder:
+                return
+            to = home_place.target_for(folder)
+            why = home_place.check(to)
+            if why:
+                self.toast(why)
+                return
+            self._files_move = {'to': to, 'state': 'confirm', 'until': time.perf_counter() + 10.0}
+            self.toast('Click Confirm? to move her files to ' + to + '.')
+        if not pick.pick_folder('Choose where to keep her files (chats, characters, models)', chosen):
+            self.toast('A folder dialog is already open.')
+
+    def _files_moved(self, err):
+        from engine.app import home_place
+        if err:
+            self._files_move = None
+            self.toast(err)
+            return
+        self.toast('Her files are moved. Restarting...')
+        try:
+            home_place.restart()
+        except Exception as ex:
+            self.toast('Moved. Please restart Angel Engine (%s).' % ex)
+            return
+        pyglet.clock.schedule_once(lambda _dt: self.win.close(), 0.8)
+
     def _uninstall_rows(self):
         """Settings > Advanced on a Mac: remove the app (keep the user's folder) or everything (engine/app/uninstall.py). Windows has its
         uninstaller, which asks the same."""
@@ -2189,7 +2263,9 @@ class AssistantUI(GalleryMixin, DockMixin):
             self._home_size = -1
 
             def count():
-                self._home_size = uninstall.size_of(os.environ['ANGEL_HOME'])
+                from engine import paths
+                self._home_size = uninstall.size_of(os.environ['ANGEL_HOME']) + (
+                    uninstall.size_of(paths.HOME) if os.path.realpath(paths.HOME) != os.path.realpath(os.environ['ANGEL_HOME']) else 0)
             threading.Thread(target=count, name='home-size', daemon=True).start()
         size = '' if self._home_size is None or self._home_size < 0 else ' (%.1f GB)' % (self._home_size / 1e9)
         key, until = self.uninstall_confirm
@@ -2785,6 +2861,8 @@ class AssistantUI(GalleryMixin, DockMixin):
             mode = modes[(modes.index(current) + 1) % len(modes)]
             self.set('subtitles', mode)
             self.toast('Subtitles: ' + mode)
+        elif name == 'btn:files_move':
+            self._files_click()
         elif name in ('btn:uninstall_keep', 'btn:uninstall_all'):
             self._uninstall(name[4:])
         elif name == 'btn:clear':

@@ -1,7 +1,19 @@
 """Start the app:  python3 run.py [--character <id>] [--no-voice]   (characters/<id>/, default yuuka)"""
+import os
 import sys
 
+if sys.stdout is None or sys.stderr is None:   # a windowed program with no output (Windows AngelEngine.exe): print() goes nowhere,
+    _null = open(os.devnull, 'w', encoding='utf-8')          # and the helpers it starts (voice, touch) inherit the same, not a broken pipe
+    sys.stdout, sys.stderr = sys.stdout or _null, sys.stderr or _null
+    if os.name == 'nt':
+        import ctypes, msvcrt
+        for _which in (-11, -12):                             # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+            ctypes.windll.kernel32.SetStdHandle(_which, msvcrt.get_osfhandle(_null.fileno()))
+
 from engine.app import timeline       # first import: t+0 of the launch timeline (ANGEL_TIMELINE=1)
+
+from engine.app import home_place
+home_place.clean_up()                 # a finished move of her files: the old copy goes now, before anything opens it
 
 from engine.app import seed
 seed.seed_home()                      # a packaged app: the characters' definitions go to the user's own folder (once; nothing is overwritten)

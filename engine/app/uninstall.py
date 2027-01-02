@@ -24,13 +24,18 @@ def _standard_home():
     return os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', APP_NAME)
 
 
+def _is_ours(app):
+    """An Angel Engine .app: its launcher is Contents/MacOS/Angel Engine (1.1.2 on) or AngelEngine (before)."""
+    return any(os.path.isfile(os.path.join(app, 'Contents', 'MacOS', n)) for n in ('Angel Engine', 'AngelEngine'))
+
+
 def bundle():
     """The running app's bundle (.../Angel Engine.app), or '' when this is not an installed Mac app."""
     if sys.platform != 'darwin':
         return ''
     path = os.path.realpath(sys.executable)
     while path and path != os.path.dirname(path):
-        if path.endswith('.app') and os.path.isfile(os.path.join(path, 'Contents', 'MacOS', 'AngelEngine')):
+        if path.endswith('.app') and _is_ours(path):
             return path
         path = os.path.dirname(path)
     return ''
@@ -57,7 +62,7 @@ def app_copies():
         out.append(here)
     for base in ('/Applications', os.path.join(os.path.expanduser('~'), 'Applications')):
         p = os.path.join(base, APP_NAME + '.app')
-        if os.path.isfile(os.path.join(p, 'Contents', 'MacOS', 'AngelEngine')) and p not in out:
+        if _is_ours(p) and p not in out:
             out.append(p)
     return out
 
@@ -72,6 +77,9 @@ def targets(keep_data):
             os.path.join(home, 'Library', 'Logs', APP_NAME)]
     if not keep_data:
         out.append(_standard_home())
+        from engine import paths
+        if paths.HOME and os.path.realpath(paths.HOME) != os.path.realpath(_standard_home()):
+            out.append(paths.HOME)                     # her files, moved to another folder (engine/app/home_place.py)
     return [p for p in out if _safe(p)]
 
 

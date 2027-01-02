@@ -66,6 +66,28 @@ begin
   Result := ExpandConstant('{localappdata}\Angel Engine');
 end;
 
+function MovedFiles(): String;
+{ Her files moved to another folder (Settings > Advanced): the standard folder keeps place.txt, one line with where they went. }
+var
+  Lines: TArrayOfString;
+  P: String;
+begin
+  Result := '';
+  if LoadStringsFromFile(UserFiles() + '\place.txt', Lines) and (GetArrayLength(Lines) > 0) then
+  begin
+    P := Trim(Lines[0]);
+    if (ExtractFileName(P) = 'Angel Engine') and DirExists(P) then
+      Result := P;
+  end;
+end;
+
+function WhereFiles(): String;
+begin
+  Result := UserFiles();
+  if MovedFiles() <> '' then
+    Result := Result + ' and ' + MovedFiles();
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
@@ -73,10 +95,14 @@ begin
     DeleteUserFiles := UninstallSilent() and (ExpandConstant('{param:DeleteUserFiles|no}') = 'yes');   { unins000.exe /VERYSILENT /DeleteUserFiles=yes }
     if DirExists(UserFiles()) and not UninstallSilent() then
       DeleteUserFiles := MsgBox('Also delete your Angel Engine files?' + #13#10#13#10 +
-        'Yes: delete everything, including your chats, settings, characters and the downloaded models (' + UserFiles() + ').' + #13#10#13#10 +
+        'Yes: delete everything, including your chats, settings, characters and the downloaded models (' + WhereFiles() + ').' + #13#10#13#10 +
         'No: remove only the program and keep your files, so installing it again finds them.',
         mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   end;
   if (CurUninstallStep = usPostUninstall) and DeleteUserFiles then
+  begin
+    if MovedFiles() <> '' then
+      DelTree(MovedFiles(), True, True, True);
     DelTree(UserFiles(), True, True, True);
+  end;
 end;

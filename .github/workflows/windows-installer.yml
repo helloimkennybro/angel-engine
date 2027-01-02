@@ -166,19 +166,21 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
         run: |
-          Get-Process python, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*Angel Engine*" } | Stop-Process -Force
+          Get-Process python, AngelEngine, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*Angel Engine*" } | Stop-Process -Force
           $app = "$env:LOCALAPPDATA\Programs\Angel Engine"
           Start-Process "$app\AngelEngine.exe"
           Start-Sleep 75
-          $mine = Get-Process python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
-          $mine | Format-Table Id, MainWindowTitle, WorkingSet64
+          Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Format-Table Id, ProcessName, Description, MainWindowTitle, WorkingSet64
+          # (the window belongs to AngelEngine.exe itself now: Task Manager says Angel Engine, not Python)
+          if (Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }) { throw "a python process is running: it should be AngelEngine" }
+          $mine = Get-Process AngelEngine -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $im = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($im).CopyFromScreen(0, 0, 0, 0, $im.Size)
           New-Item -ItemType Directory -Force shots | Out-Null; $im.Save("$PWD\shots\installed_3_desktop.png")
           if (-not ($mine | Where-Object { $_.MainWindowTitle })) { throw "no Angel Engine window after 75 s" }
-          Get-Process python, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
+          Get-Process AngelEngine, python, llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
       - name: Uninstall (the program goes, the user's files stay)
         shell: pwsh
         run: |

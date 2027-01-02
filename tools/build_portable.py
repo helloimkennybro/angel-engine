@@ -16,7 +16,7 @@ Windows comes in two versions (--variant), both tuned for her brain's speed on t
 The result is a relocatable CPython (python-build-standalone, pinned below) with exactly requirements.txt installed into it, the app's
 files (the same list the repository publishes: code, docs, small character definitions; never a character's art, rig, voice or music),
 and a small launcher:
-  macos-arm64   "Angel Engine.app"   (Contents/MacOS/AngelEngine is a shell script; the Python is in Contents/Resources/python)
+  macos-arm64   "Angel Engine.app"   (Contents/MacOS/Angel Engine: a small compiled launcher that runs the Python in Contents/Resources/python inside itself)
   windows-x64   "Angel Engine/"      (AngelEngine.exe, compiled from launcher_windows.c when MSVC's cl is on PATH, else AngelEngine.bat)
 The user's files (characters, models, settings, chats) live in ANGEL_HOME (macOS: ~/Library/Application Support/Angel Engine,
 Windows: %LOCALAPPDATA%\\Angel Engine), never inside the program, so it can be replaced or run from a read-only place.
@@ -63,7 +63,58 @@ COMMON_EXTRA = ['sentencepiece==0.2.2']                              # the subti
 SKIP_PIP = False
 PRUNE = {'__pycache__', 'tests', 'test', 'idlelib', 'turtledemo', 'lib2to3', 'ensurepip', 'tkinter', 'pydoc_data'}
 
+MAC_LAUNCHER_C = r"""
+/* Angel Engine for macOS: runs the bundled Python INSIDE this program, so the menu bar, the Dock and Activity Monitor
+   say "Angel Engine" (a launcher that starts a separate python3 makes them say Python). With no arguments it runs the app
+   (Resources/app/run.py); given a script or a Python option (how the app starts its voice, touch and setup helpers, as
+   sys.executable) it is that Python. The user's files live outside the app (ANGEL_HOME). */
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+extern int Py_BytesMain(int argc, char **argv);
+
+static int python_mode(const char *a) {
+    size_t n = strlen(a);
+    if (n > 3 && strcmp(a + n - 3, ".py") == 0) return 1;              /* a script */
+    return a[0] == '-' && a[1] && a[1] != '-' && strncmp(a, "-psn", 4) != 0;   /* -c -m -I ... (the app's own are --name) */
+}
+
+int main(int argc, char **argv) {
+    char exe[PATH_MAX], real[PATH_MAX], contents[PATH_MAX], path[PATH_MAX], home[PATH_MAX];
+    uint32_t size = sizeof exe;
+    if (_NSGetExecutablePath(exe, &size) != 0 || !realpath(exe, real)) return 70;
+    strcpy(contents, real);
+    for (int i = 0; i < 2; i++) { char *s = strrchr(contents, '/'); if (!s) return 70; *s = 0; }   /* .../Contents */
+    snprintf(path, sizeof path, "%s/Resources/python", contents);
+    setenv("PYTHONHOME", path, 1);
+    const char *h = getenv("ANGEL_HOME");
+    if (h && *h) snprintf(home, sizeof home, "%s", h);
+    else snprintf(home, sizeof home, "%s/Library/Application Support/Angel Engine", getenv("HOME") ? getenv("HOME") : "/tmp");
+    setenv("ANGEL_HOME", home, 1);
+    mkdir(home, 0755);
+    snprintf(path, sizeof path, "%s/cache", home); mkdir(path, 0755);
+    snprintf(path, sizeof path, "%s/cache/pycache", home); mkdir(path, 0755);
+    setenv("PYTHONPYCACHEPREFIX", path, 1);
+    setenv("PYTHONNOUSERSITE", "1", 1);
+    setenv("PYTHONUTF8", "1", 1);
+    if (argc > 1 && python_mode(argv[1])) return Py_BytesMain(argc, argv);
+    snprintf(path, sizeof path, "%s/Resources/app", contents);
+    if (chdir(path) != 0) return 72;
+    char **args = calloc((size_t)argc + 2, sizeof *args);
+    int n = 0;
+    args[n++] = argv[0];
+    args[n++] = "run.py";
+    for (int i = 1; i < argc; i++) if (strncmp(argv[i], "-psn", 4) != 0) args[n++] = argv[i];   /* (Finder's old process id) */
+    return Py_BytesMain(n, args);
+}
+"""
+
 MAC_LAUNCHER = '''#!/bin/bash
+# (used only when the compiled launcher could not be built)
 # Angel Engine launcher: the user's files live outside the app.
 CONTENTS="$(cd "$(dirname "$0")/.." && pwd)"
 export ANGEL_HOME="${ANGEL_HOME:-$HOME/Library/Application Support/Angel Engine}"
@@ -76,17 +127,40 @@ exec "$CONTENTS/Resources/python/bin/python3" run.py "${args[@]}"
 '''
 
 WIN_LAUNCHER_C = r'''
+/* Angel Engine for Windows: loads the bundled Python (python\python312.dll) INTO this program, so Task Manager and the
+   taskbar say Angel Engine, not Python. With no arguments it runs the app (app\run.py); given a script or a Python option
+   (how the app starts its voice, touch and setup helpers, as sys.executable) it is that Python. The user's files live in
+   ANGEL_HOME (%LOCALAPPDATA%\Angel Engine). */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
+#include <stdlib.h>
 #include <wchar.h>
+typedef int (*py_main_t)(int, wchar_t **);
 
 static void set_default(const wchar_t *name, const wchar_t *value) {
     wchar_t tmp[8];
     if (!GetEnvironmentVariableW(name, tmp, 8)) SetEnvironmentVariableW(name, value);
 }
 
-int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR args, int show) {
-    wchar_t exe[MAX_PATH], dir[MAX_PATH], home[MAX_PATH], cache[MAX_PATH], app[MAX_PATH], line[8192];
+static int python_mode(const wchar_t *a) {
+    size_t n = wcslen(a);
+    if (n > 3 && _wcsicmp(a + n - 3, L".py") == 0) return 1;
+    return a[0] == L'-' && a[1] && a[1] != L'-';
+}
+
+static void give_std_handle(DWORD which, DWORD access) {
+    /* A windowed program starts with no standard input/output. Give it (and so every helper it starts) the null device,
+       as the old console-less python.exe had: writing a log line then goes nowhere instead of failing. */
+    HANDLE cur = GetStdHandle(which);
+    if (cur != NULL && cur != INVALID_HANDLE_VALUE) return;
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+    HANDLE nul = CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+    if (nul != INVALID_HANDLE_VALUE) SetStdHandle(which, nul);
+}
+
+int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR cmdline, int show) {
+    wchar_t exe[MAX_PATH], dir[MAX_PATH], home[MAX_PATH], cache[MAX_PATH], app[MAX_PATH], dll[MAX_PATH], py[MAX_PATH], run[MAX_PATH];
     GetModuleFileNameW(NULL, exe, MAX_PATH);
     wcscpy_s(dir, MAX_PATH, exe);
     wchar_t *slash = wcsrchr(dir, L'\\');
@@ -99,22 +173,62 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR args, int show) {
     swprintf_s(cache, MAX_PATH, L"%s\\cache", home);
     CreateDirectoryW(cache, NULL);
     swprintf_s(cache, MAX_PATH, L"%s\\cache\\pycache", home);
+    swprintf_s(py, MAX_PATH, L"%s\\python", dir);
     SetEnvironmentVariableW(L"ANGEL_HOME", home);
+    SetEnvironmentVariableW(L"PYTHONHOME", py);
     SetEnvironmentVariableW(L"PYTHONPYCACHEPREFIX", cache);
     SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
     SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
     set_default(L"ANGEL_BUILD", L"@VARIANT@");
-    swprintf_s(app, MAX_PATH, L"%s\\app", dir);
-    swprintf_s(line, 8192, L"\"%s\\python\\python.exe\" \"%s\\run.py\" %s", dir, app, args ? args : L"");
-    STARTUPINFOW si; PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof si); si.cb = sizeof si;
-    if (!CreateProcessW(NULL, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, app, &si, &pi)) {
-        MessageBoxW(NULL, L"Angel Engine could not start its Python (is the folder complete?).", L"Angel Engine", MB_ICONERROR);
+    give_std_handle(STD_INPUT_HANDLE, GENERIC_READ);
+    give_std_handle(STD_OUTPUT_HANDLE, GENERIC_WRITE);
+    give_std_handle(STD_ERROR_HANDLE, GENERIC_WRITE);
+    swprintf_s(dll, MAX_PATH, L"%s\\python312.dll", py);
+    HMODULE m = LoadLibraryExW(dll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    py_main_t py_main = m ? (py_main_t)GetProcAddress(m, "Py_Main") : NULL;
+    if (!py_main) {
+        MessageBoxW(NULL, L"Angel Engine could not load its Python (is the folder complete?).", L"Angel Engine", MB_ICONERROR);
         return 1;
     }
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    return 0;
+    int argc = 0;
+    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argc > 1 && python_mode(argv[1])) return py_main(argc, argv);
+    swprintf_s(app, MAX_PATH, L"%s\\app", dir);
+    swprintf_s(run, MAX_PATH, L"%s\\run.py", app);
+    SetCurrentDirectoryW(app);
+    wchar_t **args = (wchar_t **)calloc((size_t)argc + 2, sizeof *args);
+    int n = 0;
+    args[n++] = argv[0];
+    args[n++] = run;
+    for (int i = 1; i < argc; i++) args[n++] = argv[i];
+    return py_main(n, args);
 }
+'''
+
+WIN_LAUNCHER_RC = '''
+1 ICON "app.ico"
+1 VERSIONINFO
+FILEVERSION @V4@
+PRODUCTVERSION @V4@
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Angel Engine"
+      VALUE "FileDescription", "Angel Engine"
+      VALUE "ProductName", "Angel Engine"
+      VALUE "InternalName", "AngelEngine"
+      VALUE "OriginalFilename", "AngelEngine.exe"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
 '''
 
 WIN_LAUNCHER_BAT = '''@echo off
@@ -305,12 +419,14 @@ def build_macos(out, version):
     say('pruned folders: %d' % prune(pyhome))
     leave_no_trace(pyhome, contents)
     build_icon_icns(resources)
-    launcher = os.path.join(macos, 'AngelEngine')
-    with open(launcher, 'w') as f:
-        f.write(MAC_LAUNCHER)
+    launcher = os.path.join(macos, MAC_EXE)
+    if not build_mac_launcher(launcher, pyhome):
+        say('the compiled launcher could not be built here; using the shell script (the menu bar will say Python)')
+        with open(launcher, 'w') as f:
+            f.write(MAC_LAUNCHER)
     os.chmod(launcher, 0o755)
     info = {'CFBundleName': NAME, 'CFBundleDisplayName': NAME, 'CFBundleIdentifier': BUNDLE_ID, 'CFBundleVersion': version,
-            'CFBundleShortVersionString': version, 'CFBundleExecutable': 'AngelEngine', 'CFBundleIconFile': 'AppIcon',
+            'CFBundleShortVersionString': version, 'CFBundleExecutable': MAC_EXE, 'CFBundleIconFile': 'AppIcon',
             'CFBundlePackageType': 'APPL', 'CFBundleInfoDictionaryVersion': '6.0', 'LSMinimumSystemVersion': '14.0',
             'NSHighResolutionCapable': True, 'LSApplicationCategoryType': 'public.app-category.education',
             'NSMicrophoneUsageDescription': 'Angel Engine listens to you only when you press the microphone button, to turn your speech into text.'}
@@ -318,6 +434,25 @@ def build_macos(out, version):
         plistlib.dump(info, f)
     run(['codesign', '--force', '--deep', '--sign', '-', app])         # ad hoc: the first start needs System Settings > Open Anyway
     return app
+
+
+MAC_EXE = NAME                           # Contents/MacOS/Angel Engine: the name Activity Monitor shows for her helpers too
+
+
+def build_mac_launcher(out, pyhome):
+    """Compile MAC_LAUNCHER_C against the bundled libpython (clang, from the Xcode command line tools)."""
+    lib = os.path.join(pyhome, 'lib')
+    if not shutil.which('clang') or not os.path.isfile(os.path.join(lib, 'libpython3.12.dylib')):
+        return False
+    src = os.path.join(tempfile.mkdtemp(), 'launcher_macos.c')
+    with open(src, 'w') as f:
+        f.write(MAC_LAUNCHER_C)
+    try:
+        run(['clang', '-O2', '-mmacosx-version-min=14.0', '-arch', 'arm64', src, '-o', out, '-L' + lib, '-lpython3.12',
+             '-Wl,-rpath,@executable_path/../Resources/python/lib'])
+    except RuntimeError:
+        return False
+    return os.path.isfile(out)
 
 
 def build_dmg(app, out):
@@ -344,9 +479,26 @@ def build_windows(out, version, variant='cpu'):
     with open(src, 'w') as f:
         f.write(WIN_LAUNCHER_C.replace('@VARIANT@', variant))
     built = False
+    res = []                                  # its name in Task Manager (FileDescription) and its icon, when rc is there
+    if shutil.which('rc'):
+        rc = WIN_LAUNCHER_RC
+        try:
+            from PIL import Image
+            Image.open(os.path.join(ROOT, 'assets', 'brand', 'icon_256.png')).convert('RGBA').save(
+                os.path.join(os.path.dirname(src), 'app.ico'), sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)], bitmap_format='bmp')
+        except Exception:
+            rc = rc.replace('1 ICON "app.ico"\n', '')
+        v = (version.split('-')[0].split('.') + ['0'] * 4)[:4]
+        with open(os.path.join(os.path.dirname(src), 'launcher.rc'), 'w') as f:
+            f.write(rc.replace('@V4@', ','.join(x if x.isdigit() else '0' for x in v)).replace('@VERSION@', version or '0'))
+        try:
+            run(['rc', '/nologo', 'launcher.rc'], cwd=os.path.dirname(src))
+            res = ['launcher.res']
+        except RuntimeError:
+            res = []
     if shutil.which('cl'):
         try:
-            run(['cl', '/nologo', '/O2', '/DUNICODE', '/D_UNICODE', src, '/Fe:' + os.path.join(folder, 'AngelEngine.exe'), '/link', '/SUBSYSTEM:WINDOWS', 'user32.lib'],
+            run(['cl', '/nologo', '/O2', '/DUNICODE', '/D_UNICODE', src, *res, '/Fe:' + os.path.join(folder, 'AngelEngine.exe'), '/link', '/SUBSYSTEM:WINDOWS', 'user32.lib', 'shell32.lib'],
                 cwd=os.path.dirname(src))
             built = os.path.isfile(os.path.join(folder, 'AngelEngine.exe'))
         except RuntimeError:

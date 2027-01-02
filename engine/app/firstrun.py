@@ -18,7 +18,7 @@ import arcade
 import pyglet
 
 from engine import paths
-from engine.app import brand
+from engine.app import brand, home_place, pick
 from engine.pkgmgr import assets, fmt_size, models
 
 from engine.app.ui import (BLUE as ACCENT, BODY, DISPLAY, LINE, MUTED, NAVY as INK, PALETTE, RED as DANGER, Layer, Txt, a,
@@ -167,6 +167,8 @@ class FirstRun(arcade.Window):
         self.finished = set()                                # the ids that are complete
         self.speed = []                                      # [(time, bytes done)] of the last seconds
         self.disk = ''
+        self.moving = None                                   # moving her files to another folder: {'to', 'done', 'total'}
+        self.place_free = None                               # free bytes where her files go (shown under the list)
         self.startable = None                                # after an error: can she start without the rest?
         self.cancel = threading.Event()
         self.thread = None
@@ -465,8 +467,14 @@ class FirstRun(arcade.Window):
                 made = [st['license'] for c, _n, st in self.needs if c.startswith('model:') and st.get('license')]
                 L.text(self._t('rights', rights + ((' ' if rights else '') + 'AI models: ' + ', '.join(made) + '.' if made else ''),
                                8, a(MUTED, 200), width=width, anchor_y='top'), left, y - 20 - t.h())
+            if not home_place.movable():                    # an installed copy: her files' folder, and Change
+                if self.place_free is None:
+                    self.place_free = home_place.free_bytes(home_place.current())
+                where = 'SAVED IN  %s   ·   %s free there' % (home_place.current(), fmt_size(self.place_free))
+                L.text(self.skin.fit('place', where, 9.5, MUTED, width - 130), left, y0 + 86)
+                self._pill(L, 'place', 'Change', (right - 110, y0 + 78, right, y0 + 104), size=10)
             if self.disk:
-                L.text(self._t('disk', self.disk, 10.5, DANGER, bold=True), left, y0 + 84)
+                L.text(self._t('disk', self.disk, 10.5, DANGER, bold=True, width=width), left, y0 + 112)
             size = self.chosen_bytes()
             self._pill(L, 'go', ('Download %s and start' % fmt_size(size)) if size else 'Start', (right - 300, y0 + 26, right, y0 + 70),
                        'primary', enabled=not self.edit_busy, size=12)
@@ -495,6 +503,15 @@ class FirstRun(arcade.Window):
                 self._rows(L, left, y - 92, width, active=self.prog['item'])
             L.text(self._t('hint', hint, 9.5, MUTED, width=width - 160), left, y0 + 52)
             self._pill(L, button[0], button[1], (right - 140, y0 + 26, right, y0 + 70), size=11.5)
+        elif self.state == 'moving':
+            m = self.moving
+            frac = min(1, m['done'] / m['total']) if m['total'] else 0
+            L.text(self._t('mv', 'Moving her files', 17, INK, display=True, bold=True), left, y)
+            L.text(self.skin.fit('mvi', 'to ' + m['to'], 11, MUTED, width - 220), left + self._t('mv', 'Moving her files', 17, INK,
+                   display=True, bold=True).w() + 14, y)
+            self._bar(L, left, right, y - 34, frac)
+            L.text(self._t('mvn', '%d%%   ·   %s of %s' % (100 * frac, fmt_size(m['done']), fmt_size(m['total'])), 10.5, MUTED), left, y - 64)
+            L.text(self._t('mvh', 'Angel Engine starts again by itself when they are there.', 9.5, MUTED, width=width - 160), left, y0 + 52)
         elif self.state == 'done':
             L.text(self._t('ok', 'All set', 24, INK, display=True, bold=True), left, y - 10)
             L.text(self._t('ok2', 'Starting Angel Engine...', 12, MUTED), left, y - 40)
@@ -616,6 +633,7 @@ class FirstRun(arcade.Window):
     # ------------------------------------------------------------------------------------------------ events
     def on_update(self, dt):
         self.skin.tick(min(dt, 1 / 20), self.hover, self.pressed)
+        pick.drain()                                         # (the folder dialog's answer)
         if self.state == 'error' and self.startable is None:
             self.startable = self.can_start()                # (hashes files: once, not every frame)
         if self.state == 'done' and self.finished_at and time.time() - self.finished_at > 0.7:
@@ -653,6 +671,8 @@ class FirstRun(arcade.Window):
             self._stop_prep()
         elif self.state != 'ask' or self.edit_busy:
             return
+        elif name == 'place':
+            self._place()
         elif name.startswith('tick_'):
             part = name[5:]
             self.pick[part] = not self.pick.get(part, True)
@@ -674,6 +694,41 @@ class FirstRun(arcade.Window):
             self._use()
         elif name == 'back':
             self.editing, self.edit_err = None, ''
+
+    def _place(self):
+        """Change: pick another folder (or drive) for her files; whatever is already in the current one is moved there, then
+        the app starts again from the new place (engine/app/home_place.py)."""
+        def chosen(folder):
+            if not folder or self.state != 'ask':
+                return
+            to = home_place.target_for(folder)
+            why = home_place.check(to)
+            if why:
+                self.disk = why
+                return
+            self.disk = ''
+            self.moving = {'to': to, 'done': 0, 'total': max(1, home_place.used_bytes())}
+            self.state = 'moving'
+
+            def progress(done, total):
+                self.moving['done'], self.moving['total'] = done, total
+
+            def finished(err):
+                pick.later(self._placed, err)
+            home_place.move_async(to, progress, finished)
+        pick.pick_folder('Choose where to keep her files (chats, characters, models)', chosen)
+
+    def _placed(self, err):
+        if err:
+            self.state, self.disk, self.moving = 'ask', err, None
+            return
+        try:
+            home_place.restart()                             # the new copy finds her files in the new folder
+        except Exception as ex:
+            self.state, self.disk = 'ask', 'Moved. Start Angel Engine again (%s).' % ex
+            return
+        self.cancel.set()
+        arcade.exit()
 
     def on_text(self, text):
         if self.editing and not self.edit_busy:

@@ -5,8 +5,8 @@ rewritten every WRITE_EVERY seconds with the frame times of the last stretch and
 appends two floats; the file is a few lines, written from the main thread twice a minute.
 
 Windows, GPU version, with an NVIDIA card: if the window is NOT drawn by that card (hybrid laptops draw every app on the built-in
-chip unless told otherwise, and no driver profile knows our python.exe), Windows is asked, for this user only, to run our
-python.exe on the high-performance GPU (the same setting as Settings > System > Display > Graphics). It takes effect from the
+chip unless told otherwise, and no driver profile knows our program), Windows is asked, for this user only, to run our
+AngelEngine.exe (the program Python runs inside) on the high-performance GPU (the same setting as Settings > System > Display > Graphics). It takes effect from the
 next start; the report says so. Nothing is changed when the user already set a preference for it."""
 import os
 import platform

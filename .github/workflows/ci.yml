@@ -29,6 +29,10 @@ jobs:
         run: python tools/_work/home_paths_test.py
         env:
           PYTHONUTF8: '1'
+      - name: Moving her files to another folder (and back; the old copy goes at the next start)
+        run: python tools/_work/home_place_test.py
+        env:
+          PYTHONUTF8: '1'
       - name: First launch of a packaged app (character seed)
         run: python tools/_work/seed_test.py
         env:
