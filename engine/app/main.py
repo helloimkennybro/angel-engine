@@ -554,9 +554,9 @@ class Viewer(arcade.Window):
         if self.voice is not None:
             self.voice.on_chunk_play = self._on_chunk_play
         self.llm.gate = self._lecture_gate
-        self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel,
+        self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel, pending=self._voice_holds,
                            process=visible)          # its logic in its own process (touch_worker.py)
-        self.touch_waiting = None                    # (rid, text, since): a touch line not playing yet
+        self.touch_waiting = None                    # (rid, text, asked, held): a touch line not playing yet (held: last seen in her voice)
         from engine.app.perf_report import PerfReport
         self.perf = PerfReport(self)                 # data/performance.txt: frame times and which chip draws the window
         self._frame_dt, self._frame_t0 = 0.0, time.perf_counter()
@@ -1224,7 +1224,8 @@ class Viewer(arcade.Window):
             return None
         if self.voice is not None and (self.ui is None or self.ui.settings['speak']):
             rid = self.voice.say(line, think=False, audit=False)   # (canned lines: no GPU read-back check)
-            self.touch_waiting = (rid, strip_tags(line), time.perf_counter())
+            now = time.perf_counter()
+            self.touch_waiting = (rid, strip_tags(line), now, now)
             return rid
         feel = feel_of(line)                         # no voice to carry the emotion: the face shows it
         if feel is not None:
@@ -1254,16 +1255,23 @@ class Viewer(arcade.Window):
             self.touch_waiting = None
         return True
 
+    def _voice_holds(self, rid):
+        """True while her voice is still making response rid (from say() until its last sentence is made)."""
+        v = self.voice
+        return v is not None and rid in v.requests
+
     def _touch_line_started(self):
         w = self.touch_waiting
         if w is None:
             return
+        if self._voice_holds(w[0]):                  # still being made (a slow PC takes well over 30 s): its text waits for it
+            w = self.touch_waiting = (w[0], w[1], w[2], time.perf_counter())
         sp = self.ctrl.speech
         if sp is not None and sp.get('rid') == w[0]:                 # she is saying it now
             self.touch_waiting = None
             if self.ui:
                 self.ui.add('yuuka', w[1])
-        elif w[0] in self.ctrl.retired or time.perf_counter() - w[2] > 30:
+        elif w[0] in self.ctrl.retired or time.perf_counter() - w[3] > 30:
             self.touch_waiting = None                                # cancelled, or the voice never came
         elif time.perf_counter() - w[2] > self.TOUCH_STALE and \
                 time.monotonic() - getattr(self.touch, 'touched_at', -1e9) > self.TOUCH_STALE:
@@ -1388,7 +1396,7 @@ class Viewer(arcade.Window):
                 from engine.voice.voice_worker import VoiceService
                 self.voice = VoiceService(self.ctrl)
         self.ctrl.voice = self.voice
-        self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel,
+        self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel, pending=self._voice_holds,
                            process=self.ui is not None)
         self.zoom, self.focus = self.START_ZOOM, list(self.CENTER)
         self._stage_background()
@@ -1491,7 +1499,7 @@ class Viewer(arcade.Window):
             self.model.apply_config()                       # a Live2D rig takes its tuning live
         self.overrides_seen = self._override_stamp()
         procs = [p for p in (self.touch.ask_quit(),) if p is not None]         # its lines came from the old files
-        self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel, process=True)
+        self.touch = Touch(self.model, self.ctrl, say=self.touch_line, cancel=self.touch_cancel, pending=self._voice_holds, process=True)
         del procs
         return new
 

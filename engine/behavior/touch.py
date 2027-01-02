@@ -424,11 +424,12 @@ class Touch:
     """The app's half (see the module doc). process=True: the logic runs in touch_worker.py; False (headless,
     tests), or if the worker can't start: inline, on update()'s clock."""
     SHARED = ('need', 'count', 'heat', 'last_line', 'said', 'patting', 'waiting', 'COOLDOWN', 'pokes', 'spamming')
-    MAKING_MAX = 30.0                                # a line that never starts stops counting as being made after this (s)
+    MAKING_MAX = 30.0                                # a line her voice no longer holds and that never started: forgotten after this (s)
 
-    def __init__(self, model, ctrl, say, cancel=None, seed=None, process=False):
-        """say(line) -> a token for the spoken line (or None); cancel(token) -> True if it hadn't started yet."""
-        self.model, self.ctrl, self.say, self.cancel = model, ctrl, say, cancel
+    def __init__(self, model, ctrl, say, cancel=None, seed=None, process=False, pending=None):
+        """say(line) -> a token for the spoken line (or None); cancel(token) -> True if it hadn't started yet;
+        pending(rid) -> True while her voice is still making that line (a slow PC takes longer than MAKING_MAX)."""
+        self.model, self.ctrl, self.say, self.cancel, self.pending = model, ctrl, say, cancel, pending
         self.logic, self.proc = None, None
         self.inbox = queue.Queue()                   # commands from the worker (its relay thread)
         self.rids = {}                               # line token -> the app's response id
@@ -532,6 +533,8 @@ class Touch:
         c = self.ctrl                                # answering, or her voice still playing
         m = self.making                              # or a line of hers still being made: her voice takes a moment (seconds on a
         if m is not None:                            # slow PC), and lines asked for meanwhile piled up and all played (2027-01-02)
+            if self.pending is not None and self.pending(m[0]):
+                m = self.making = (m[0], time.monotonic())          # (still in her voice: however long it takes)
             sp = c.speech
             if (sp is not None and sp.get('rid') == m[0]) or m[0] in c.retired or time.monotonic() - m[1] > self.MAKING_MAX:
                 m = self.making = None

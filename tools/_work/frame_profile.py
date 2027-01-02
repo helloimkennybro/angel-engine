@@ -68,7 +68,7 @@ for phase, ts in times.items():
     q = lambda p: 1000 * ts[min(len(ts) - 1, int(p * len(ts)))]
     print('%-16s %4d frames  work per frame: median %5.1f ms  p95 %5.1f  p99 %5.1f  worst %6.1f  over 10 ms: %d' %
           (phase, len(ts), q(0.5), q(0.95), q(0.99), 1000 * ts[-1], sum(t > 0.010 for t in ts)))
-prof.dump_stats(os.environ.get('PROF_OUT') or '/dev/null'); st = pstats.Stats(prof)
+prof.dump_stats(os.environ.get('PROF_OUT') or os.devnull); st = pstats.Stats(prof)
 st.sort_stats('tottime').print_stats(25)
 win.close()
 sys.stdout.flush(); os._exit(0)

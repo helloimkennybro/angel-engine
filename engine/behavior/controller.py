@@ -183,6 +183,10 @@ def _expand(features):
     return out
 
 
+# Response ids are unique for the whole app run, not per controller: each outfit has its own controller, and ids that
+# started again at 1 after a switch met the old outfit's lines still in her voice (a line shown again and again, 2027-01-02).
+_IDS = itertools.count(1)
+
 class AnimationController:
     FADE_IN, FADE_OUT = 3.0, 1.5  # overlay alpha per second
     LASH_STEP = None  # character.json controller_tuning: the lash's fastest travel (units/s): the presets' fastest (Talk_02_A, 28.7 a frame)
@@ -232,7 +236,7 @@ class AnimationController:
         self.skel, self.anim = model.skel, model.state
         self.rng = random.Random(seed)               # deterministic variation
         self.queue = queue.SimpleQueue()
-        self._ids = itertools.count(1)
+        self._ids = _IDS
         self.active_rid, self.retired = None, set()
         self.state, self.prev = IDLE, IDLE
         self.listen_left = 0.0
